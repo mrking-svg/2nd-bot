@@ -10,7 +10,7 @@
     "data": {
       "sing": 8,
       "amv": 43,
-      "anisr": 7,
+      "anisr": 6,
       "shell": 29,
       "wifuvid": 3,
       "help": 20,
@@ -20,10 +20,10 @@
       "notification": 5,
       "supportgc": 2,
       "fork": 1,
-      "baby": 15,
+      "baby": 4,
       "tid": 1,
       "daily": 17,
-      "balance": 7,
+      "balance": 6,
       "slot": 56,
       "songfinder": 11,
       "songstats": 1,
@@ -49,7 +49,7 @@
       "pair4": 1,
       "setbal": 3,
       "confession": 1,
-      "fun": 3,
+      "fun": 2,
       "patkhet": 1,
       "handsome": 1,
       "fighter": 1,
@@ -114,6 +114,6 @@
       "vslot": 3
     },
     "createdAt": "2026-11-18T10:20:28Z",
-    "updatedAt": "2026-11-27T18:33:55Z"
+    "updatedAt": "2026-11-23T21:48:52Z"
   }
 ]
