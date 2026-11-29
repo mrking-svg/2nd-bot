@@ -4,9 +4,7 @@ WORKDIR /app
 
 # Native modules (@napi-rs/canvas, sqlite) need build tooling on some arches.
 RUN apt-get update -qq \
-    && apt-get install -y -qq --no-install-recommends python3 make g++ ca-certificates curl ffmpeg \
-    && curl -fsSL https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp -o /usr/local/bin/yt-dlp \
-    && chmod a+rx /usr/local/bin/yt-dlp \
+    && apt-get install -y -qq --no-install-recommends python3 make g++ ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
 COPY package.json package-lock.json ./
