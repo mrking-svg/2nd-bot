@@ -4,7 +4,7 @@
 // No API server, no redirect, no third-party key. yt-dlp resolves the real
 // googlevideo URL and writes the audio straight to a temp file.
 
-const { execFile, spawn } = require('child_process');
+const { execFile, spawn, spawnSync } = require('child_process');
 const fs = require('fs-extra');
 const os = require('os');
 const path = require('path');
@@ -12,13 +12,42 @@ const { promisify } = require('util');
 const { resolveFfmpeg } = require('../pinVideo.js');
 
 const execFileAsync = promisify(execFile);
-const YTDLP = process.env.YTDLP_BIN || 'yt-dlp';
 const ROOT = path.join(os.tmpdir(), 'bot1-ytmusic');
 const MAX_SIZE = 25 * 1024 * 1024;
+let YTDLP = "";
+
+function usableBin(bin) {
+	try {
+		return spawnSync(bin, ['--version'], { timeout: 8000, stdio: 'ignore' }).status === 0;
+	} catch (_) {
+		return false;
+	}
+}
+
+function ytDlpBin() {
+	if (YTDLP) return YTDLP;
+	const candidates = [
+		process.env.YTDLP_BIN,
+		'yt-dlp',
+		'/data/data/com.termux/files/usr/bin/yt-dlp',
+		'/usr/local/bin/yt-dlp',
+		'/usr/bin/yt-dlp',
+		path.join(os.homedir(), '.local/bin/yt-dlp'),
+		path.join(__dirname, '..', 'node_modules', '.bin', 'yt-dlp')
+	].filter(Boolean);
+	for (const bin of candidates) {
+		if (usableBin(bin)) {
+			YTDLP = bin;
+			return bin;
+		}
+	}
+	throw new Error('yt-dlp binary pawa jay ni. Set YTDLP_BIN or install yt-dlp.');
+}
 
 function run(args, timeout = 90000) {
+	const bin = ytDlpBin();
 	return new Promise((resolve, reject) => {
-		const child = spawn(YTDLP, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+		const child = spawn(bin, args, { stdio: ['ignore', 'pipe', 'pipe'] });
 		let stdout = '';
 		let stderr = '';
 		const timer = setTimeout(() => {
@@ -28,9 +57,9 @@ function run(args, timeout = 90000) {
 
 		child.stdout.on('data', (c) => { stdout += c.toString(); });
 		child.stderr.on('data', (c) => { stderr += c.toString(); });
-		child.on('error', () => {
+		child.on('error', (err) => {
 			clearTimeout(timer);
-			reject(new Error('yt-dlp available nai. (pkg install yt-dlp)'));
+			reject(new Error(`Could not start yt-dlp (${bin}): ${err.message}`));
 		});
 		child.on('close', (code) => {
 			clearTimeout(timer);
