@@ -1,12 +1,76 @@
 const util = require("util");
+const Module = require("module");
 const axios = require("axios");
 const fs = require("fs-extra");
+const os = require("os");
 const path = require("path");
 const { exec, execSync } = require("child_process");
 
 const AUTHOR = "0xMr_King x ┃ Tanin Islam";
 const MAX_LENGTH = 3800;
 const TIMEOUT_MS = 60000;
+
+const durationText = (seconds) => {
+	try {
+		if (global.utils && typeof global.utils.formatDuration === "function")
+			return global.utils.formatDuration(seconds);
+	} catch (_) {}
+	return `${seconds}s`;
+};
+
+function expandHome(value) {
+	const s = String(value || "").trim();
+	const home = process.env.HOME || os.homedir();
+	if (s === "~") return home;
+	if (s.startsWith("~/")) return path.join(home, s.slice(2));
+	return s;
+}
+
+function loadCommand(file) {
+	const abs = path.resolve(expandHome(file));
+	if (!fs.existsSync(abs)) throw new Error(`Command file not found: ${abs}`);
+	delete require.cache[require.resolve(abs)];
+	const originalResolve = Module._resolveFilename;
+	Module._resolveFilename = function (request, parent, isMain, options) {
+		try {
+			return originalResolve.call(this, request, parent, isMain, options);
+		} catch (err) {
+			if (!request.startsWith(".") && !path.isAbsolute(request)) {
+				try {
+					return originalResolve.call(this, request, module, isMain, options);
+				} catch (_) {}
+			}
+			throw err;
+		}
+	};
+	let mod;
+	try {
+		mod = require(abs);
+	} finally {
+		Module._resolveFilename = originalResolve;
+	}
+	const cmd = (mod && mod.config) ? mod : (mod && mod.default) || mod;
+	if (!cmd || !cmd.config || !cmd.config.name) throw new Error(`No command config in ${abs}`);
+	const name = String(cmd.config.name).toLowerCase();
+	if (!global.GoatBot) throw new Error("GoatBot registry is not ready.");
+	if (!global.GoatBot.commands) global.GoatBot.commands = new Map();
+	if (!global.GoatBot.aliases) global.GoatBot.aliases = new Map();
+	global.GoatBot.commands.set(name, cmd);
+	const aliases = (cmd.config.aliases || []).map((a) => String(a).toLowerCase());
+	for (const alias of aliases) global.GoatBot.aliases.set(alias, name);
+	return `Loaded ${cmd.config.name}${aliases.length ? ` (${aliases.join(", ")})` : ""} from ${abs}`;
+}
+
+function prepareCode(code) {
+	if (/\breturn\b/.test(code)) return code;
+	const expression = `return (${code})`;
+	try {
+		new Function(`return (async () => { ${expression}\n})`);
+		return expression;
+	} catch (_) {
+		return code;
+	}
+}
 
 function clean(text) {
 	let out = String(text);
@@ -66,6 +130,7 @@ async function runCode({ api, event, code, args, role, context = {} }) {
 
 	const base = {
 		api, event, args, message: context.message, role, threadID, messageID, senderID,
+		loadCommand, expandHome,
 		models: context.models, usersData: context.usersData, threadsData: context.threadsData,
 		globalData: context.globalData, dashBoardData: context.dashBoardData,
 		envCommands: global.GoatBot?.envCommands, envGlobal: global.GoatBot?.envGlobal,
@@ -81,9 +146,10 @@ async function runCode({ api, event, code, args, role, context = {} }) {
 	try {
 		const names = Object.keys(base);
 		const values = Object.values(base);
-		const fn = eval(`(async (${names.join(", ")}) => { ${code}\n})`);
+		const body = prepareCode(code);
+		const fn = eval(`(async (${names.join(", ")}) => { ${body}\n})`);
 		const guard = new Promise((_, reject) => {
-			timer = setTimeout(() => reject(new Error(`Evaluation timed out after ${global.utils.formatDuration(TIMEOUT_MS / 1000)}.`)), TIMEOUT_MS);
+			timer = setTimeout(() => reject(new Error(`Evaluation timed out after ${durationText(TIMEOUT_MS / 1000)}.`)), TIMEOUT_MS);
 		});
 		const result = await Promise.race([fn(...values), guard]);
 		if (result === undefined) return;
@@ -126,10 +192,10 @@ module.exports = {
 				`usersData, threadsData, globalData, dashBoardData, models\n` +
 				`utils, GoatBot, client, textEngine, axios, fs, path, exec, execSync, util, require\n` +
 				`out(data), output(data), reply(text), send(text, threadID), react(emoji)\n` +
-				`sleep(ms), getPrefix(threadID)\n\n` +
-				`• Uses return for a result value; out() sends extra output.\n` +
+				`sleep(ms), getPrefix(threadID), expandHome(path), loadCommand(path)\n\n` +
+				`• A single expression is returned automatically; use return for multi-line code.\n` +
 				`• Long results are split into numbered chunks instead of being truncated.\n` +
-				`• Async/await is supported. Timeout: ${global.utils.formatDuration(TIMEOUT_MS / 1000)}.\n` +
+				`• Async/await is supported. Timeout: ${durationText(TIMEOUT_MS / 1000)}.\n` +
 				`• Home directory and ANSI codes are removed from results.\n\n` +
 				`Made by ${AUTHOR}`;
 			return api.sendMessage(manual, event.threadID, event.messageID);
