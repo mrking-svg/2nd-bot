@@ -112,7 +112,7 @@ function pickIdOrUrl(item) {
 }
 
 async function fetchJson(url) {
-  const res = await fetch(url, { method: "GET" });
+  const res = await fetch(url, { method: "GET", signal: AbortSignal.timeout(15000) });
   const text = await res.text();
   try {
     return JSON.parse(text);
