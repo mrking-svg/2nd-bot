@@ -26,13 +26,13 @@ module.exports = {
                         notFound: "No commands found for %1.",
                         notYourReply: "Not your reply.",
                         invalidSelection: "Invalid selection! Please enter a valid number.",
-                        error: "API error: %1. Contact 0xMr_King x ┃ Tanin Islam for help.\n•WhatsApp: 01836298139"
+                        error: "API error: %1."
                 },
                 vi: {
                         notFound: "Không tìm thấy lệnh \"%1\".",
                         notYourReply: "Không phải phản hồi của bạn.",
                         invalidSelection: "Lựa chọn không hợp lệ!",
-                        error: "API error: %1. Contact 0xMr_King x ┃ Tanin Islam for help.\n•WhatsApp: 01836298139"
+                        error: "API error: %1."
                 }
         },
 

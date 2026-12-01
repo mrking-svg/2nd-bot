@@ -28,17 +28,17 @@ module.exports = {
                 bn: {
                         noMention: "× বেবি, কাউকে তো মেনশন দাও! 💞",
                         success: "𝐇𝐞𝐫𝐞’𝐬 𝐲𝐨𝐮𝐫 𝐢𝐦𝐚𝐠𝐞 𝐛𝐚𝐛𝐲 <😘",
-                        error: "× সমস্যা হয়েছে: %1। প্রয়োজনে Contact 0xMr_King x ┃ Tanin Islam।"
+                        error: "× Error: %1."
                 },
                 en: {
                         noMention: "× Baby, please mention someone! 💞",
                         success: "𝐇𝐞𝐫𝐞’𝐬 𝐲𝐨𝐮𝐫 𝐢𝐦𝐚𝐠𝐞 𝐛𝐚𝐛𝐲 <😘",
-                        error: "× API error: %1. Contact 0xMr_King x ┃ Tanin Islam for help."
+                        error: "× API error: %1."
                 },
                 vi: {
                         noMention: "× Cưng ơi, hãy đề cập đến ai đó! 💞",
                         success: "Ảnh của cưng đây <😘",
-                        error: "× Lỗi: %1. Liên hệ 0xMr_King x ┃ Tanin Islam để hỗ trợ."
+                        error: "× Error: %1."
                 }
         },
 

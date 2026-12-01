@@ -27,12 +27,12 @@ module.exports = {
                 en: {
                         noTarget: "× Baby, please mention someone to marry! 💍",
                         success: "Here’s your marriage image baby! 🙈",
-                        error: "× API error: %1. Contact 0xMr_King x ┃ Tanin Islam for help.\n•WhatsApp: 01836298139"
+                        error: "× API error: %1."
                 },
                 vi: {
                         noTarget: "× Cưng ơi, hãy gắn thẻ ai đó để kết hôn đi! 💍",
                         success: "Ảnh kết hôn của cưng đây! 🙈",
-                        error: "× Lỗi: %1. Liên hệ 0xMr_King x ┃ Tanin Islam để hỗ trợ.\n•WhatsApp: 01836298139"
+                        error: "× Error: %1."
                 }
         },
 

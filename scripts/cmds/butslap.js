@@ -63,7 +63,7 @@ module.exports = {
       );
     } catch (err) {
       console.error(err);
-      api.sendMessage({ body: `🥹error, contact 0xMr_King x ┃ Tanin Islam.` }, threadID, messageID);
+      api.sendMessage({ body: `🥹 Error! Something went wrong.` }, threadID, messageID);
     }
   }
 };

@@ -78,7 +78,7 @@ module.exports = {
       return api.sendMessage({ body: "❌ | Invalid command." }, event.threadID, event.messageID);
     } catch (error) {
       console.error(error);
-      return api.sendMessage({ body: "🥹error, contact 0xMr_King x ┃ Tanin Islam." }, event.threadID, event.messageID);
+      return api.sendMessage({ body: "🥹 Error! Something went wrong." }, event.threadID, event.messageID);
     }
   }
 };

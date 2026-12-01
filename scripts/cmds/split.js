@@ -27,17 +27,17 @@ module.exports = {
         langs: {
                 bn: {
                         noInput: "× বেবি, একটি ছবিতে রিপ্লাই দাও!",
-                        error: "× সমস্যা হয়েছে: %1। প্রয়োজনে Contact 0xMr_King x ┃ Tanin Islam।\n•WhatsApp: 01836298139",
+                        error: "× Error: %1.",
                         done: "✅ এই নাও তোমার স্প্লিট করা ছবি:"
                 },
                 en: {
                         noInput: "× Baby, please reply to an image!",
-                        error: "× API error: %1. Contact 0xMr_King x ┃ Tanin Islam for help.\n•WhatsApp: 01836298139",
+                        error: "× API error: %1.",
                         done: "✅ Split Done! Here are the images:"
                 },
                 vi: {
                         noInput: "× Cưng ơi, vui lòng phản hồi một hình ảnh!",
-                        error: "× Lỗi: %1. Liên hệ 0xMr_King x ┃ Tanin Islam để hỗ trợ.\n•WhatsApp: 01836298139",
+                        error: "× Error: %1.",
                         done: "✅ Đã chia xong! Đây là ảnh của bạn:"
                 }
         },

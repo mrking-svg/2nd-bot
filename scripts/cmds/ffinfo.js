@@ -26,17 +26,17 @@ module.exports = {
                 bn: {
                         noUid: "• দয়া করে একটি ফ্রি ফায়ার UID দিন।",
                         notFound: "× প্লেয়ার খুঁজে পাওয়া যায়নি!",
-                        error: "× সমস্যা হয়েছে: %1। প্রয়োজনে Contact 0xMr_King x ┃ Tanin Islam।"
+                        error: "× Error: %1."
                 },
                 en: {
                         noUid: "• Please provide a Free Fire UID.\n\nexample: !ffinfo 404394256",
                         notFound: "× Player not found!",
-                        error: "× API error: %1. Contact 0xMr_King x ┃ Tanin Islam for help."
+                        error: "× API error: %1."
                 },
                 vi: {
                         noUid: "• Vui lòng cung cấp UID Free Fire.",
                         notFound: "× Không tìm thấy người chơi!",
-                        error: "× Lỗi: %1. Liên hệ 0xMr_King x ┃ Tanin Islam để hỗ trợ."
+                        error: "× Error: %1."
                 }
         },
 

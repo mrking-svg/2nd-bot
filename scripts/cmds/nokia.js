@@ -32,17 +32,17 @@ module.exports = {
                 bn: {
                         provide: "• দয়া করে কাউকে মেনশন, মেসেজ রিপ্লাই অথবা UID দিন।",
                         success: "📱 | এই নাও তোমার নোকিয়া স্ক্রিন ইফেক্ট!",
-                        error: "× সমস্যা হয়েছে: %1। প্রয়োজনে Contact 0xMr_King x ┃ Tanin Islam।"
+                        error: "× Error: %1."
                 },
                 en: {
                         provide: "• Please mention, message reply or provide a UID.",
                         success: "📱 | Here's your Nokia screen effect!",
-                        error: "× API error: %1. Contact 0xMr_King x ┃ Tanin Islam for help."
+                        error: "× API error: %1."
                 },
                 vi: {
                         provide: "• Vui lòng gắn thẻ, trả lời tin nhắn hoặc cung cấp UID.",
                         success: "📱 | Hiệu ứng màn hình Nokia của bạn đây!",
-                        error: "× Lỗi: %1. Liên hệ 0xMr_King x ┃ Tanin Islam để hỗ trợ."
+                        error: "× Error: %1."
                 }
         },
 

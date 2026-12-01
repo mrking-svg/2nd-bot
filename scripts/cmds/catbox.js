@@ -28,19 +28,19 @@ module.exports = {
                         noMedia: "🐤 | বেবি, একটি ছবি বা ভিডিওতে রিপ্লাই দাও! 🖼️",
                         uploading: "⌛ | আপলোড হচ্ছে, একটু অপেক্ষা করো বেবি... <😘",
                         success: "Successfully Uploaded ✅\n\n🔗 𝐔𝐑𝐋: %1",
-                        error: "× সমস্যা হয়েছে: %1। প্রয়োজনে Contact 0xMr_King x ┃ Tanin Islam।"
+                        error: "× Error: %1."
                 },
                 en: {
                         noMedia: "🐤 | Baby, please reply to a media file (image/video)! 🖼️",
                         uploading: "⌛ | Uploading, please wait a moment baby... <😘",
                         success: "Successfully Uploaded ✅\n\n🔗 𝐔𝐑𝐋: %1",
-                        error: "× API error: %1. Contact 0xMr_King x ┃ Tanin Islam for help."
+                        error: "× API error: %1."
                 },
                 vi: {
                         noMedia: "🐤 | Cưng ơi, vui lòng phản hồi một tệp ảnh hoặc video! 🖼️",
                         uploading: "⌛ | Đang tải lên, chờ chút nhé cưng... <😘",
                         success: "Tải lên thành công ✅\n\n🔗 𝐔𝐑𝐋: %1",
-                        error: "× Lỗi: %1. Liên hệ 0xMr_King x ┃ Tanin Islam để hỗ trợ."
+                        error: "× Error: %1."
                 }
         },
 

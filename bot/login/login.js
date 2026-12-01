@@ -732,6 +732,25 @@ function stopListening(keyListen) {
 // 		callbackListenTime[keyListen] = () => { };
 // }
 
+// Retry the same single account instead of exiting the process. Facebook
+// sometimes rejects a cookie/login for a few minutes even when the account is
+// still logged in; exiting here was the main reason the bot kept going offline.
+let loginRetryTimer = null;
+function scheduleLoginRetry(reason, delayMs = 120000) {
+	if (loginRetryTimer) return;
+	global.__aliyaStartBusy = false;
+	global.statusAccountBot = 'can\'t login';
+	log.warn("LOGIN FACEBOOK", `Retrying the same account in ${Math.round(delayMs / 1000)}s (${reason}).`);
+	loginRetryTimer = setTimeout(() => {
+		loginRetryTimer = null;
+		startBot().catch(err => {
+			log.err("LOGIN FACEBOOK", "Login retry failed", err);
+			scheduleLoginRetry("retry failed", 300000);
+		});
+	}, delayMs);
+	if (typeof loginRetryTimer.unref === "function") loginRetryTimer.unref();
+}
+
 async function startBot(loginWithEmail) {
 	// Never build a second login on top of a live one. A duplicate session is
 	// what turns a fresh account into a checkpoint/suspension on the spot.
@@ -828,8 +847,12 @@ async function startBot(loginWithEmail) {
 				global.statusAccountBot = 'can\'t login';
 				// Only a real checkpoint/suspension is allowed to switch accounts.
 				if (isSuspendedSession(error)) {
-					log.err("LOGIN FACEBOOK", "Facebook account is checkpointed or suspended. Stopping the bot process.");
-					return process.exit(3);
+					log.err("LOGIN FACEBOOK", "Facebook reported a checkpoint/suspension. Keeping the process alive and retrying the same account.");
+					return scheduleLoginRetry("checkpoint/suspension", 300000);
+				}
+				if (isFacebookBlocked(error)) {
+					log.err("LOGIN FACEBOOK", "Facebook temporarily blocked the login. Keeping the process alive and retrying later.");
+					return scheduleLoginRetry("facebook blocked", 300000);
 				}
 				if (facebookAccount.email && facebookAccount.password) {
 					global.__aliyaStartBusy = false;
@@ -866,8 +889,8 @@ async function startBot(loginWithEmail) {
 					}
 					catch (_e) { /* recovery is best effort */ }
 				}
-				log.err("LOGIN FACEBOOK", "Saved FB state is rejected by Facebook. Waiting for a fresh state.");
-				return process.exit(3);
+				log.err("LOGIN FACEBOOK", "Saved FB state is rejected by Facebook. Waiting for a fresh state, the bot stays online and retries.");
+				return scheduleLoginRetry("state rejected", 180000);
 			}
 
 			global.GoatBot.fcaApi = api;
@@ -1128,9 +1151,11 @@ async function startBot(loginWithEmail) {
 					if (sessionRecheckTimer.unref) sessionRecheckTimer.unref();
 					return;
 				}
-				if (stopWatchdog) clearInterval(sessionWatchdog);
-				log.err("SESSION", "Facebook session is logged out/invalidated. Stopping the bot process.");
-				process.exit(3);
+				log.err("SESSION", "Facebook session check failed twice. Keeping the bot online and retrying later instead of shutting down.");
+				global.statusAccountBot = "can't login";
+				sessionMisses = 0;
+				if (stopWatchdog) scheduleListenerRetry("session-check-failed", true);
+				return;
 			}
 			const sessionWatchdog = setInterval(() => {
 				if (Date.now() - lastMqttTrafficAt < SESSION_IDLE_PROBE_MS) return;
@@ -1207,18 +1232,19 @@ async function startBot(loginWithEmail) {
 			// —————————————————— CALLBACK LISTEN —————————————————— //
 			async function callBackListen(error, event) {
 				if (error) {
-					// A hard Facebook block must stop ALL reconnects immediately.
-					// Every extra attempt can extend the restriction.
+					// A hard Facebook block must stop the reconnect loop for a
+					// while, but it must not kill the bot process.
 					if (isFacebookBlocked(error)) {
-						log.err("LOGIN FACEBOOK", "Facebook blocked the session. Stopping retries to protect the account.");
-						return process.exit(3);
+						log.err("LOGIN FACEBOOK", "Facebook temporarily blocked the listener. Keeping the bot online and retrying with backoff.");
+						global.statusAccountBot = 'can\'t login';
+						return scheduleListenerRetry("facebook-blocked", true);
 					}
-					// Checkpoint/suspension means the session is dead. Stop the
-					// process instead of restarting with the same cookies - extra
-					// attempts only extend the restriction.
+					// Checkpoint/suspension means the session is dead, but the
+					// process stays alive so a fresh state can recover it.
 					if (isSuspendedSession(error)) {
-						log.err("LOGIN FACEBOOK", "Facebook account is checkpointed or suspended. Stopping the bot process.");
-						return process.exit(3);
+						log.err("LOGIN FACEBOOK", "Facebook account reported checkpoint/suspension. Keeping the process alive and retrying later.");
+						global.statusAccountBot = 'can\'t login';
+						return scheduleListenerRetry("checkpoint-suspended", true);
 					}
 					global.responseUptimeCurrent = responseUptimeError;
 					if (error != "Connection closed." && error != "Connection closed by user.") markMqttDown();

@@ -29,11 +29,11 @@ module.exports = {
         langs: {
                 en: {
                         noLink: "× Baby, please provide a valid video link or reply to one!",
-                        error: "× Download error: %1. Contact 0xMr_King x ┃ Tanin Islam for help.\n•WhatsApp: 01836298139"
+                        error: "× Download error: %1."
                 },
                 vi: {
                         noLink: "× Bé ơi, vui lòng cung cấp liên kết video hợp lệ hoặc trả lời một liên kết!",
-                        error: "× Lỗi tải xuống: %1. Liên hệ 0xMr_King x ┃ Tanin Islam để được giúp đỡ.\n•WhatsApp: 01836298139"
+                        error: "× Download error: %1."
                 }
         },
 

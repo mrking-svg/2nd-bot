@@ -27,17 +27,17 @@ module.exports = {
                 bn: {
                         noInput: "⚠️ বেবি, একটি এনিমে এর নাম তো দাও!",
                         notFound: "❌ দুঃখিত বেবি, এই এনিমে তথ্য খুঁজে পাওয়া যায়নি।",
-                        error: "× সমস্যা হয়েছে: %1। প্রয়োজনে Contact 0xMr_King x ┃ Tanin Islam।"
+                        error: "× Error: %1."
                 },
                 en: {
                         noInput: "⚠️ Baby, please enter an anime name!",
                         notFound: "❌ Sorry baby, anime info not found.",
-                        error: "× API error: %1. Contact 0xMr_King x ┃ Tanin Islam for help."
+                        error: "× API error: %1."
                 },
                 vi: {
                         noInput: "⚠️ Cưng ơi, vui lòng nhập tên anime!",
                         notFound: "❌ Xin lỗi cưng, không tìm thấy thông tin anime này.",
-                        error: "× Lỗi: %1. Liên hệ 0xMr_King x ┃ Tanin Islam để hỗ trợ."
+                        error: "× Error: %1."
                 }
         },
 

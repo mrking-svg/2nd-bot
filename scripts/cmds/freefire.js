@@ -29,21 +29,21 @@ module.exports = {
                         correct: "✅ | একদম সঠিক উত্তর বেবি!\n\nতুমি জিতেছো %1 কয়েন এবং %2 এক্সপি।",
                         wrong: "❌ | উত্তরটি ভুল হয়েছে বেবি!\n\n🔥 সঠিক উত্তর ছিল: %1",
                         notYour: "× বেবি, এটি তোমার জন্য নয়! নিজের জন্য গেম শুরু করো। >🐸",
-                        error: "× সমস্যা হয়েছে: %1। প্রয়োজনে Contact 0xMr_King x ┃ Tanin Islam।"
+                        error: "× Error: %1."
                 },
                 en: {
                         start: "A random Free Fire character has appeared! Guess the name.",
                         correct: "✅ | Correct answer, baby!\n\nYou have earned %1 coins and %2 exp.",
                         wrong: "❌ | Wrong Answer, baby!\n\nThe Correct answer was: %1",
                         notYour: "× This is not your game, baby! >🐸",
-                        error: "× API error: %1. Contact 0xMr_King x ┃ Tanin Islam for help."
+                        error: "× API error: %1."
                 },
                 vi: {
                         start: "🔫 | Một nhân vật Free Fire đã xuất hiện! Đoán tên đi cưng. 😘",
                         correct: "✅ | Đáp án chính xác cưng ơi!\n\nBạn nhận được %1 xu và %2 exp.",
                         wrong: "❌ | Sai rồi cưng ơi!\n\n🔥 Đáp án đúng là: %1",
                         notYour: "× Đây không phải trò chơi của bạn cưng à! >🐸",
-                        error: "× Lỗi: %1. Liên hệ 0xMr_King x ┃ Tanin Islam để được hỗ trợ."
+                        error: "× Error: %1."
                 }
         },
 

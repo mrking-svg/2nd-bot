@@ -43,6 +43,57 @@ function writeConfig(cfg) {
 	fs.writeFileSync(CONFIG_PATH(), JSON.stringify(cfg, null, 2) + "\n", "utf8");
 }
 
+const DB_DATA_DIR = path.resolve(__dirname, "..", "..", "database", "data");
+const STARTING_BALANCE = 10000000;
+
+function jsonDbFile(name) {
+	return path.join(DB_DATA_DIR, `${name}.json`);
+}
+
+function clearJsonDatabase() {
+	for (const name of ["usersData", "threadsData", "dashBoardData", "globalData"])
+		fs.writeFileSync(jsonDbFile(name), "[]\n", "utf8");
+}
+
+async function clearBalanceForEveryone() {
+	const db = global.db || {};
+	const usersData = db.usersData;
+	if (!usersData || typeof usersData.getAll !== "function" || typeof usersData.set !== "function")
+		throw new Error("The user database is not ready yet. Wait for the bot to finish starting.");
+
+	const users = await usersData.getAll();
+	for (const user of users) {
+		if (user && user.userID != null)
+			await usersData.set(user.userID, { money: STARTING_BALANCE });
+	}
+	return users.length;
+}
+
+async function clearActiveDatabase() {
+	const db = global.db || {};
+	const databaseType = db.databaseType || "json";
+
+	if (databaseType === "mongodb") {
+		const models = [db.threadModel, db.userModel, db.dashBoardModel, db.globalModel];
+		for (const model of models)
+			if (model && typeof model.deleteMany === "function") await model.deleteMany({});
+	}
+	else if (databaseType === "sqlite") {
+		const models = [db.threadModel, db.userModel, db.dashBoardModel, db.globalModel];
+		for (const model of models)
+			if (model && typeof model.destroy === "function") await model.destroy({ where: {}, truncate: true });
+	}
+	else {
+		clearJsonDatabase();
+	}
+
+	// Drop the in-memory copies too, so the next message starts from a clean state.
+	for (const key of ["allUserData", "allThreadData", "allDashBoardData", "allGlobalData"])
+		if (Array.isArray(db[key])) db[key].length = 0;
+
+	return databaseType;
+}
+
 function stripAnsi(text) {
 	return String(text).replace(/[\u001b\u009b][[()#;?]*(?:[0-9]{1,4}(?:;[0-9]{0,4})*)?[0-9A-ORZcf-nqry=><]/g, "");
 }
@@ -200,6 +251,8 @@ module.exports = {
 				`• ${p}shell kill <id|pid>    stop a running process\n` +
 				`• ${p}shell clearjobs        stop every running process\n` +
 				`• ${p}shell history          show recent commands\n` +
+				`• ${p}shell dbclear balance  set every user's balance to 10M\n` +
+				`• ${p}shell dbclear all      wipe the whole active database\n` +
 				`• ${p}shell restart          restart the same single account\n` +
 				`• ${p}shell cd <path>        change working directory\n\n` +
 				`RAW TERMINAL\n` +
@@ -297,6 +350,29 @@ module.exports = {
 		if (first === "history") {
 			if (!commandHistory.length) return api.sendMessage({ body: "No command history yet." }, threadID, messageID);
 			return api.sendMessage({ body: `COMMAND HISTORY\n${commandHistory.map((h, i) => `${i + 1}. ${h}`).join("\n")}` }, threadID, messageID);
+		}
+
+		if (["dbclear", "cleardb", "databaseclear"].includes(first)) {
+			const what = String(args[1] || "").toLowerCase();
+			const databaseType = (global.db && global.db.databaseType) || "json";
+			if (!["balance", "all"].includes(what))
+				return api.sendMessage({ body: `📚 𝐔𝐬𝐚𝐠𝐞\n━━━━━━━━━━━━━━━━━━\n• ${p}shell dbclear balance — set every user's balance to 𝐌𝟏𝟎,𝟎𝟎𝟎,𝟎𝟎𝟎\n• ${p}shell dbclear all — wipe the whole active database\n\nActive database: ${databaseType}` }, threadID, messageID);
+
+			try {
+				api.setMessageReaction("⏳", messageID, () => {}, true);
+				if (what === "balance") {
+					const total = await clearBalanceForEveryone();
+					api.setMessageReaction("✅", messageID, () => {}, true);
+					return api.sendMessage({ body: `✅ 𝐁𝐀𝐋𝐀𝐍𝐂𝐄 𝐑𝐄𝐒𝐄𝐓\n━━━━━━━━━━━━━━━━━━\n👥 𝐔𝐬𝐞𝐫𝐬 𝐮𝐩𝐝𝐚𝐭𝐞𝐝: ${total}\n💰 𝐍𝐞𝐰 𝐛𝐚𝐥𝐚𝐧𝐜𝐞: $${STARTING_BALANCE.toLocaleString()}\n🗄️ 𝐃𝐚𝐭𝐚𝐛𝐚𝐬𝐞: ${databaseType}` }, threadID, messageID);
+				}
+				const clearedType = await clearActiveDatabase();
+				api.setMessageReaction("✅", messageID, () => {}, true);
+				return api.sendMessage({ body: `✅ 𝐃𝐀𝐓𝐀𝐁𝐀𝐒𝐄 𝐂𝐋𝐄𝐀𝐑𝐄𝐃\n━━━━━━━━━━━━━━━━━━\n🗄️ 𝐃𝐚𝐭𝐚𝐛𝐚𝐬𝐞: ${clearedType}\n🧹 𝐀𝐥𝐥 𝐮𝐬𝐞𝐫, 𝐭𝐡𝐫𝐞𝐚𝐝, 𝐝𝐚𝐬𝐡𝐛𝐨𝐚𝐫𝐝 𝐚𝐧𝐝 𝐠𝐥𝐨𝐛𝐚𝐥 𝐝𝐚𝐭𝐚 𝐡𝐚𝐬 𝐛𝐞𝐞𝐧 𝐫𝐞𝐦𝐨𝐯𝐞𝐝.` }, threadID, messageID);
+			}
+			catch (err) {
+				api.setMessageReaction("❌", messageID, () => {}, true);
+				return api.sendMessage({ body: `❌ 𝐃𝐚𝐭𝐚𝐛𝐚𝐬𝐞 𝐜𝐥𝐞𝐚𝐫 𝐟𝐚𝐢𝐥𝐞𝐝.\n${err && err.message ? err.message : err}` }, threadID, messageID);
+			}
 		}
 
 		if (first === "lang" || first === "language") {

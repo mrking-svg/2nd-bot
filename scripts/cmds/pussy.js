@@ -35,7 +35,7 @@ module.exports = {
     },
     bn: {
       noMention: "❌ | কাউকে mention করুন!",
-      error: "❌ | ইমেজ তৈরি করতে সমস্যা হয়েছে।"
+      error: "× Error: %1."
     },
     hi: {
       noMention: "❌ | Kisi ko mention karein!",

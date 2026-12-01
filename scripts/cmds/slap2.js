@@ -73,6 +73,6 @@ module.exports.onStart = async function ({ api, event, args }) {
     );
   } catch (e) {
     console.error(e);
-    api.sendMessage({ body: "🥹 Error! Contact 0xMr_King x ┃ Tanin Islam." }, threadID, messageID);
+    api.sendMessage({ body: "🥹 Error! Something went wrong." }, threadID, messageID);
   }
 };

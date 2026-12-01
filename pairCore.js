@@ -14,6 +14,83 @@ const AVATAR_TOKEN = '6628568379%7Cc1e620fa708a1d5696fb991c1bde5662';
 const IMAGE_TIMEOUT = 8000;
 const CACHE_DIR = path.join(__dirname, 'scripts', 'cmds', 'cache');
 const PAIR_MENTION_COST = 2000;
+const PAIR_CUSTOM_COST = 5000000;
+
+function isBotAdmin(userID) {
+	const cfg = (global.GoatBot && global.GoatBot.config) || {};
+	const ids = [].concat(cfg.adminBot || [], cfg.developer || []).map(String);
+	return ids.includes(String(userID));
+}
+
+function extractUidFromToken(value) {
+	const raw = decodeURIComponent(String(value == null ? '' : value).trim());
+	if (!raw) return null;
+	if (/^\d{3,}$/.test(raw)) return raw;
+
+	const idMatch = raw.match(/[?&]id=(\d{3,})/i);
+	if (idMatch) return idMatch[1];
+
+	const messengerMatch = raw.match(/(?:messenger\.com\/t\/|m\.me\/)(\d{3,})/i);
+	if (messengerMatch) return messengerMatch[1];
+
+	const profileMatch = raw.match(/(?:facebook\.com|fb\.com)\/(?:profile\.php|profile|user)\/(\d{3,})/i);
+	if (profileMatch) return profileMatch[1];
+
+	const peopleMatch = raw.match(/(?:facebook\.com|fb\.com)\/people\/[^/?#]+\/(\d{3,})/i);
+	if (peopleMatch) return peopleMatch[1];
+
+	const pathID = raw.match(/(?:facebook\.com|fb\.com)\/(\d{3,})(?:[/?#]|$)/i);
+	if (pathID) return pathID[1];
+
+	return null;
+}
+
+function normalizeSocialLink(value) {
+	let raw = String(value == null ? '' : value).trim();
+	if (!raw) return '';
+
+	if (/^m\.me\//i.test(raw))
+		return 'https://www.facebook.com/' + raw.replace(/^m\.me\//i, '');
+
+	const messengerUsername = raw.match(/messenger\.com\/t\/([^/?#]+)/i);
+	if (messengerUsername && !/^\d{3,}$/.test(messengerUsername[1]))
+		return 'https://www.facebook.com/' + messengerUsername[1];
+
+	if (/^https?:\/\//i.test(raw)) return raw;
+	if (/^(?:www\.|m\.|mbasic\.|web\.)?(?:facebook|fb|messenger)\.com\//i.test(raw))
+		return 'https://' + raw;
+
+	return raw;
+}
+
+async function resolveCustomTarget(event) {
+	const body = String((event && event.body) || '').trim();
+	const tokens = body.split(/\s+/).slice(1);
+	for (const token of tokens) {
+		const direct = extractUidFromToken(token);
+		if (direct) return direct;
+
+		if (/facebook\.com|fb\.com|messenger\.com|m\.me/i.test(token) && global.utils && typeof global.utils.findUid === 'function') {
+			let timer = null;
+			try {
+				const timeout = new Promise(resolve => {
+					timer = setTimeout(() => resolve(null), 10000);
+				});
+				const resolved = await Promise.race([
+					global.utils.findUid(normalizeSocialLink(token)),
+					timeout
+				]);
+				const text = String(resolved == null ? '' : resolved).trim();
+				if (/^\d{3,}$/.test(text)) return text;
+			}
+			catch (_e) {}
+			finally {
+				if (timer) clearTimeout(timer);
+			}
+		}
+	}
+	return null;
+}
 
 function bold(text) {
 	return convertStyle(text, 'bold');
@@ -143,27 +220,49 @@ async function run({ api, event, style, usersData }) {
 		const threadData = await api.getThreadInfo(event.threadID);
 		const users = (threadData && threadData.userInfo) || [];
 
-		// A normal pair is free for everyone. Mentioning a specific user costs 2K.
+		// A normal pair is free. Mentioning costs 2K. A custom Facebook URL,
+		// Messenger URL or UID costs 5M. Bot admins use paid pairing for free.
+		const customID = await resolveCustomTarget(event);
 		const mentionID = Object.keys(event.mentions || {})
 			.find(id => String(id) !== String(event.senderID));
 		let match = null;
+		let paidCost = 0;
 
-		if (mentionID) {
+		if (customID) {
+			if (String(customID) === String(event.senderID))
+				return reply('INVALID TARGET\nYou cannot pair with yourself.');
+
+			match = users.find(u => String(u.id) === String(customID)) || { id: customID, name: null };
+			if (!match.name && usersData && typeof usersData.get === 'function') {
+				try {
+					const targetData = await usersData.get(customID);
+					match.name = targetData && targetData.name;
+				}
+				catch (_e) {}
+			}
+			if (!match.name) match.name = customID;
+			paidCost = PAIR_CUSTOM_COST;
+		}
+		else if (mentionID) {
 			match = users.find(u => String(u.id) === String(mentionID)) ||
 				{ id: mentionID, name: event.mentions[mentionID] };
-
-			if (!usersData || typeof usersData.get !== 'function' || typeof usersData.set !== 'function')
-				return reply('WALLET UNAVAILABLE\nPairing with a mentioned user needs the wallet database.');
-
-			const sender = await usersData.get(event.senderID) || {};
-			const balance = Math.max(0, Math.floor(Number(sender.money) || 0));
-			if (balance < PAIR_MENTION_COST)
-				return reply('INSUFFICIENT BALANCE\nYou do not have 2K coins to pair with a mentioned user.');
-
-			await usersData.set(event.senderID, { money: balance - PAIR_MENTION_COST });
+			paidCost = PAIR_MENTION_COST;
 		}
 		else {
 			match = pickMatch(users, event.senderID);
+		}
+
+		if (paidCost > 0 && !isBotAdmin(event.senderID)) {
+			if (!usersData || typeof usersData.get !== 'function' || typeof usersData.set !== 'function')
+				return reply('WALLET UNAVAILABLE\nPaid pairing needs the wallet database.');
+
+			const sender = await usersData.get(event.senderID) || {};
+			const balance = Math.max(0, Math.floor(Number(sender.money) || 0));
+			if (balance < paidCost) {
+				const needed = paidCost.toLocaleString('en-US');
+				return reply(`INSUFFICIENT BALANCE\nYou need ${needed} coins to pair with this Facebook URL, Messenger URL, or UID.`);
+			}
+			await usersData.set(event.senderID, { money: balance - paidCost });
 		}
 
 		if (!match)
@@ -223,5 +322,6 @@ async function run({ api, event, style, usersData }) {
 
 module.exports = {
 	resolveGender, pickMatch, convertName, loadImageSafe, loadProfileAvatar,
-	gradient, drawAvatar, avatarUrl, run
+	gradient, drawAvatar, avatarUrl, extractUidFromToken, resolveCustomTarget,
+	isBotAdmin, run
 };

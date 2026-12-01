@@ -59,6 +59,11 @@ function getType(obj) {
 	return Object.prototype.toString.call(obj).slice(8, -1);
 }
 
+// ---- Warning bot-ban helper (30 minutes, one-time notice from warn.js) ----
+function getWarnBanUntil(userData) {
+	return Number(userData?.data?.warnGuard?.bannedUntil || 0);
+}
+
 // ---- Emoji spam / temporary suspension helpers ----
 function normalizeEmoji(value) {
 	return global.utils?.normalizeEmojiText
@@ -346,6 +351,18 @@ module.exports = function (api, threadModel, userModel, dashBoardModel, globalMo
 				const prefix = getPrefix(threadID);
 		const role = getRole(threadData, senderID);
 		const senderName = await resolveSenderName(api, usersData, userData, senderID);
+
+		// 30-minute sticker-spam bot ban: no replies at all for normal users.
+		// The one warning notice is sent once by warn.js before this ban starts.
+		const warnBanUntil = getWarnBanUntil(userData);
+		if (warnBanUntil && warnBanUntil > Date.now() && role < 3)
+			return;
+		if (warnBanUntil && warnBanUntil <= Date.now()) {
+			try {
+				await usersData.set(senderID, { bannedUntil: 0, notifiedFor: 0 }, "data.warnGuard");
+			}
+			catch (e) { /* the next message can still use the timestamp check */ }
+		}
 
 		// Temporary emoji-spam suspension blocks bot commands and emoji triggers, but not admin replies.
 		const suspendedUntil = suspensionUntil(userData, senderID);

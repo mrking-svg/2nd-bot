@@ -29,11 +29,11 @@ module.exports = {
         langs: {
                 bn: {
                         noLink: "× বেবি, একটি সঠিক ফেসবুক ভিডিও লিংক দাও অথবা লিংকে রিপ্লাই করো!",
-                        error: "× ভিডিও ডাউনলোড করতে সমস্যা হয়েছে: %1। প্রয়োজনে Contact 0xMr_King x ┃ Tanin Islam।\n•WhatsApp: 01836298139"
+                        error: "× Error: %1."
                 },
                 en: {
                         noLink: "× Baby, please provide a valid Facebook video link or reply to one!",
-                        error: "× Download error: %1. Contact 0xMr_King x ┃ Tanin Islam for help.\n•WhatsApp: 01836298139"
+                        error: "× Download error: %1."
                 }
         },
 

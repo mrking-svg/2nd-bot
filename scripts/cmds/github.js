@@ -25,7 +25,7 @@ module.exports = {
         langs: {
                 bn: {
                         noInput: "× বেবি, একটি গিটহাব ইউজারনেম তো দাও!\n\nউদাহরণ: {pn} Mahmudx7",
-                        error: "× সমস্যা হয়েছে: %1। প্রয়োজনে Contact 0xMr_King x ┃ Tanin Islam|\n•WhatsApp: 01836298139",
+                        error: "× Error: %1.",
                         websiteLabel: "\n• ওয়েবসাইট: %1",
                         twitterLabel: "\n• টুইটার: %1",
                         facebookLabel: "\n• ফেসবুক: %1",
@@ -35,21 +35,21 @@ module.exports = {
                 },
                 en: {
                         noInput: "× Baby, please provide a GitHub username!\n\nExample: {pn} Mahmudx7",
-                        error: "× API error: %1. Contact 0xMr_King x ┃ Tanin Islam for help.\n•WhatsApp: 01836298139",
+                        error: "× API error: %1.",
                         websiteLabel: "\n• Website: %1",
                         twitterLabel: "\n• Twitter: %1",
                         facebookLabel: "\n• Facebook: %1",
-                        whatsappLabel: "\n• WhatsApp: %1",
+                        whatsappLabel: "",
                         ageFormat: "%1 years, %2 months, %3 days",
                         info: `>🎀 %1 GITHUB INFO\n• Username: %2\n• ID: %3\n• Type: %4\n• Verified: %5\n• Bio: %6\n• Top Language: %7\n\n#AUDIENCE\n• Followers: %8\n• Following: %9\n\n#CONTACT\n• Public Email: %10\n• Location: %11%12%13%14%15\n\n#REPO STATS\n• Public Repos: %16\n• Total Forks: %17\n• Total Stars: %18\n• Code Size: %19 MB\n\n#TOP REPO\n• Repo Name: %20\n• Star: %21\n• Fork: %22\n• Repo Link: %23\n\n#ACTIVITY\n• Joined: %24\n• Account Age: %25\n• Last Profile Update: %26`
                 },
                 vi: {
                         noInput: "× Cưng ơi, vui lòng cung cấp tên người dùng GitHub!\n\nVí dụ: {pn} Mahmudx7",
-                        error: "× Lỗi: %1. Liên hệ 0xMr_King x ┃ Tanin Islam để hỗ trợ.\n•WhatsApp: 01836298139",
+                        error: "× Error: %1.",
                         websiteLabel: "\n• Trang web: %1",
                         twitterLabel: "\n• Twitter: %1",
                         facebookLabel: "\n• Facebook: %1",
-                        whatsappLabel: "\n• WhatsApp: %1",
+                        whatsappLabel: "",
                         ageFormat: "%1 năm, %2 tháng, %3 ngày",
                         info: `>🎀 %1 THÔNG TIN GITHUB\n• Tên người dùng: %2\n• ID: %3\n• Loại: %4\n• Xác minh: %5\n• Tiểu sử: %6\n• Ngôn ngữ: %7\n\n#AUDIENCE\n• Người theo dõi: %8\n• Đang theo dõi: %9\n\n#CONTACT\n• Email: %10\n• Vị trí: %11%12%13%14%15\n\n📦 REPOSITORY STATS\n• Repos công khai: %16\n• Tổng số Fork: %17\n• Tổng số Sao: %18\n• Kích thước mã: %19 MB\n\n#TOP REPO\n• Tên: %20\n• Sao: %21 | Fork: %22\n• Liên kết: %23\n\n#ACTIVITY\n• Tham gia: %24\n• Tuổi tài khoản: %25\n• Cập nhật lần cuối: %26`
                 }

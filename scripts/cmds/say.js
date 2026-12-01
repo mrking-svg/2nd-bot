@@ -42,7 +42,7 @@ module.exports = {
                         invalidFormat: "× Invalid format. Examples:\n`say anime anya Waku waku`\n`say hi how are you --c anime --m anya --lang japanese`",
                         tooLong: "⚠️ Text too long (max 500 characters).",
                         success: "✅ | 𝐇𝐞𝐫𝐞'𝐬 𝐲𝐨𝐮𝐫 𝐯𝐨𝐢𝐜𝐞 𝐛𝐚𝐛𝐲\n• Category: %1\n• Character: %2\n• Language: %3",
-                        error: "× API error: %1. Contact 0xMr_King x ┃ Tanin Islam for help.\n•WhatsApp: 01836298139"
+                        error: "× API error: %1."
                 },
                 vi: {
                         noArgs: "• say <văn_bản> --c <danh_mục> --m <nhân_vật> --lang <ngôn_ngữ>\n\n• Ví dụ: say hi how are you --c anime --m goku --lang english",
@@ -55,7 +55,7 @@ module.exports = {
                         invalidFormat: "× Định dạng không hợp lệ. Ví dụ:\n`say anime anya Waku waku`\n`say hi how are you --c anime --m anya --lang japanese`",
                         tooLong: "⚠️ Văn bản quá dài (tối đa 500 ký tự).",
                         success: "✅ | 𝐇𝐞𝐫𝐞'𝐬 𝐲𝐨𝐮𝐫 𝐯𝐨𝐢𝐜𝐞 𝐛𝐚𝐛𝐲\n• Category: %1\n• Character: %2\n• Language: %3",
-                        error: "× Lỗi API: %1. Liên hệ 0xMr_King x ┃ Tanin Islam để được hỗ trợ.\n•WhatsApp: 01836298139"
+                        error: "× API error: %1."
                 }
         },
 

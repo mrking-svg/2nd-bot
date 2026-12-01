@@ -42,6 +42,6 @@ module.exports.onStart = async ({ event, api, args }) => {
 
   } catch (error) {
     console.error(error);
-    api.sendMessage({ body: "🥹error, contact 0xMr_King x ┃ Tanin Islam." }, event.threadID, event.messageID);
+    api.sendMessage({ body: "🥹 Error! Something went wrong." }, event.threadID, event.messageID);
   }
 };

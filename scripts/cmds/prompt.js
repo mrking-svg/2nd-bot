@@ -28,11 +28,11 @@ module.exports = {
         langs: {
                 en: {
                         noImg: "× Baby, please reply to an image.",
-                        error: "× API error: %1. Contact 0xMr_King x ┃ Tanin Islam for help.\n•WhatsApp: 01836298139"
+                        error: "× API error: %1."
                 },
                 vi: {
                         noImg: "× Cưng ơi, vui lòng phản hồi một hình ảnh để sử dụng",
-                        error: "× Lỗi: %1. Liên hệ 0xMr_King x ┃ Tanin Islam để được hỗ trợ.\n•WhatsApp: 01836298139"
+                        error: "× Error: %1."
                 }
         },
 

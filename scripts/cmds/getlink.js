@@ -26,17 +26,17 @@ module.exports = {
                 bn: {
                         noInput: "❌ | আগে একটি ছবি / ভিডিও / অডিওতে রিপ্লাই দাও বেবি!",
                         success: "✅ | এই নাও তোমার %1 লিঙ্ক <😘\n\n",
-                        error: "× সমস্যা হয়েছে: %1। প্রয়োজনে Contact 0xMr_King x ┃ Tanin Islam।"
+                        error: "× Error: %1."
                 },
                 en: {
                         noInput: "❌ | Reply to an image / video / audio first, baby!",
                         success: "✅ | Here is your %1 url <😘\n\n",
-                        error: "× API error: %1. Contact 0xMr_King x ┃ Tanin Islam for help."
+                        error: "× API error: %1."
                 },
                 vi: {
                         noInput: "❌ | Vui lòng phản hồi ảnh / video / âm thanh trước, cưng ơi!",
                         success: "✅ | Đây là liên kết %1 của bạn <😘\n\n",
-                        error: "× Lỗi: %1. Liên hệ 0xMr_King x ┃ Tanin Islam để hỗ trợ."
+                        error: "× Error: %1."
                 }
         },
 

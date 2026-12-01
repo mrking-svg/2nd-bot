@@ -35,21 +35,21 @@ module.exports = {
                         listTitle: ">🎀 সহজলভ্য ক্যাটাগরি সমূহ:\n\n",
                         addUsage: "⚠ সঠিক নিয়ম: {pn} add <category> <bn/en> <text>",
                         success: "✅| এই নাও তোমার %1 ক্যাপশন:\n\n%2",
-                        error: "× সমস্যা হয়েছে: %1। প্রয়োজনে Contact 0xMr_King x ┃ Tanin Islam।"
+                        error: "× Error: %1."
                 },
                 en: {
                         noInput: "× Baby, please specify a category! Example: {pn} love",
                         listTitle: ">🎀 Available categories:\n\n",
                         addUsage: "⚠ Usage: {pn} add <category> <bn/en> <text>",
                         success: "✅| Here’s your %1 caption:\n\n%2",
-                        error: "× API error: %1. Contact 0xMr_King x ┃ Tanin Islam for help."
+                        error: "× API error: %1."
                 },
                 vi: {
                         noInput: "× Cưng ơi, hãy nhập danh mục! Ví dụ: {pn} love",
                         listTitle: ">🎀 Các danh mục có sẵn:\n\n",
                         addUsage: "⚠ Cách dùng: {pn} add <danh mục> <bn/en> <văn bản>",
                         success: "✅| Chú thích %1 của cưng đây:\n\n%2",
-                        error: "× Lỗi: %1. Liên hệ 0xMr_King x ┃ Tanin Islam để hỗ trợ."
+                        error: "× Error: %1."
                 }
         },
 

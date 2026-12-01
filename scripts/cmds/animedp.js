@@ -64,7 +64,7 @@ module.exports = {
 
     } catch (err) {
       console.error("Full error:", err.response?.data || err.message);
-      return message.reply({ body: "🥹error, contact 0xMr_King x ┃ Tanin Islam" });
+      return message.reply({ body: "🥹 Error! Something went wrong." });
     }
   }
 };

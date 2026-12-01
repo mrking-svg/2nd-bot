@@ -24,12 +24,12 @@ module.exports = {
                 en: {
                         noInput: "× Baby, please provide a search keyword! 🔍\nExample: {pn} naruto edit",
                         success: "Here's your TikTok edit for \"%1\":",
-                        error: "× API error: %1. Contact 0xMr_King x ┃ Tanin Islam for help.\n•WhatsApp: 01836298139"
+                        error: "× API error: %1."
                 },
                 vi: {
                         noInput: "× Cưng ơi, hãy nhập từ khóa tìm kiếm! 🔍\nVD: {pn} naruto edit",
                         success: "Đây là video TikTok cho \"%1\":",
-                        error: "× API error: %1. Contact 0xMr_King x ┃ Tanin Islam for help.\n•WhatsApp: 01836298139"
+                        error: "× API error: %1."
                 }
         },
 

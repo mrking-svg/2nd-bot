@@ -25,12 +25,12 @@ module.exports = {
                 bn: {
                         notFound: "× কাপল ডিপি খুঁজে পাওয়া যায়নি। পরে চেষ্টা করো বেবি!",
                         success: "এই নাও তোমার কাপল ডিপি বেবি <😘",
-                        error: "× ডিপি আনতে সমস্যা হয়েছে: %1। প্রয়োজনে Contact 0xMr_King x ┃ Tanin Islam।"
+                        error: "× Error: %1."
                 },
                 en: {
                         notFound: "× Couldn't fetch couple DP. Try again later baby!",
                         success: "Here is your cdp baby <😘",
-                        error: "× API error: %1. Contact 0xMr_King x ┃ Tanin Islam for help."
+                        error: "× API error: %1."
                 }
         },
 

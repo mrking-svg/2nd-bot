@@ -59,7 +59,7 @@ module.exports = {
       });
     } catch (e) {
       console.error("ERROR:", e);
-      api.sendMessage({ body: "🥹error, contact 0xMr_King x ┃ Tanin Islam." }, event.threadID, event.messageID);
+      api.sendMessage({ body: "🥹 Error! Something went wrong." }, event.threadID, event.messageID);
     }
   }
 };

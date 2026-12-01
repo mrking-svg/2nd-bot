@@ -32,17 +32,17 @@ module.exports = {
                 bn: {
                         provide: "• দয়া করে কাউকে মেনশন, মেসেজ রিপ্লাই অথবা UID দিন।",
                         success: "🐾 | এই নাও তোমার পেট ইফেক্ট!",
-                        error: "× API error: %1. Contact 0xMr_King x ┃ Tanin Islam for help.\n•WhatsApp: 01836298139"
+                        error: "× API error: %1."
                 },
                 en: {
                         provide: "• Please mention, message reply or provide a UID.",
                         success: "🐾 | Here's your pet effect!",
-                        error: "× API error: %1. Contact 0xMr_King x ┃ Tanin Islam for help.\n•WhatsApp: 01836298139"
+                        error: "× API error: %1."
                 },
                 vi: {
                         provide: "• Vui lòng gắn thẻ, trả lời tin nhắn hoặc cung cấp UID.",
                         success: "🐾 | Hiệu ứng pet của bạn đây!",
-                        error: "× API error: %1. Contact 0xMr_King x ┃ Tanin Islam for help.\n•WhatsApp: 01836298139"
+                        error: "× API error: %1."
                 }
         },
 

@@ -1,87 +1,137 @@
+"use strict";
+
+const NEWS = [
+	"[name] reportedly set a new record by opening the fridge 14 times in one hour and finding nothing to eat every single time.",
+	"[name] has officially denied eating the last piece of cake, but the chocolate on their face is refusing to cooperate.",
+	"Neighbors say [name] danced to a ringtone for 20 minutes before realizing the phone was not even ringing.",
+	"[name] was seen arguing with a self-checkout machine, and sources say the machine won by a narrow margin.",
+	"A leaked diary entry reveals [name] once tried to charge their phone by putting it near a candle.",
+	"[name] reportedly told everyone they were going to sleep early, then stayed online until 4 AM watching dog videos.",
+	"Scientists are confused after [name] managed to lose a pair of socks while wearing them.",
+	"[name] has been warned by local authorities for trying to use a pizza box as an umbrella during heavy rain.",
+	"Witnesses claim [name] spent 30 minutes looking for their glasses while wearing them on their head.",
+	"[name] allegedly asked Google “how to delete the internet” after sending a text to the wrong group.",
+	"[name] reportedly ordered a salad and then added six pieces of fried chicken because “vegetables need friends.”",
+	"A source close to [name] says their morning routine is 10% exercise and 90% looking for the other sock.",
+	"[name] was caught whispering “I’m not hungry” while opening the fridge for the fifth time.",
+	"Breaking: [name] has finally found the remote, but only after sitting on it for an hour.",
+	"[name] claims they can cook, but their smoke alarm has been nominated for employee of the month.",
+	"[name] reportedly walked into a glass door and apologized to it politely.",
+	"[name] has been accused of using “I’ll be there in 5 minutes” as a form of creative fiction.",
+	"A local cat has filed a complaint after [name] tried to negotiate a peace treaty with it over the last piece of fish.",
+	"[name] was seen staring at the microwave like it was a documentary about time travel.",
+	"[name] reportedly spent 20 minutes looking for a pen while holding one in their hand.",
+	"Sources say [name] tried to take a screenshot of the sunset with the phone facing the wrong way.",
+	"[name] has denied being addicted to their phone, then checked it 37 times during the interview.",
+	"[name] allegedly bought a gym membership and has been using it as a very expensive bookmark ever since.",
+	"[name] was overheard telling a child “when I was your age, Wi-Fi was called hope.”",
+	"A neighbor reports [name] watering a fake plant every morning for two years.",
+	"[name] reportedly tried to fix the Wi-Fi by glaring at the router. The router did not respond.",
+	"[name] has been banned from the kitchen after trying to make tea in the rice cooker.",
+	"[name] was seen running after a bus that had already left 10 minutes ago, just to be safe.",
+	"[name] claims they are on a diet, but the biscuit crumbs on their shirt tell a different story.",
+	"[name] reportedly asked the barber for “just a little trim” and is now wearing a hat for the next month.",
+	"[name] was spotted celebrating a “personal best” after walking 300 steps to the kitchen and back.",
+	"[name] has reportedly trained their pet to fetch the remote, but the pet now charges a snack fee.",
+	"[name] told friends they were “almost ready” while still in bed with one shoe on.",
+	"[name] allegedly spent an hour choosing a movie, then fell asleep during the opening credits.",
+	"Witnesses say [name] tried to pay for groceries with a library card and acted surprised when it failed.",
+	"[name] has been accused of laughing at their own joke before finishing it.",
+	"[name] reportedly called customer support to ask why their phone battery dies when it runs out of charge.",
+	"[name] was seen carefully applying sunscreen before sitting indoors all day.",
+	"[name] claims to be a morning person, but their alarm has been snoozed 14 times.",
+	"A local shopkeeper says [name] asked for a discount because “the price looked heavy.”",
+	"[name] reportedly tried to unlock their house with a car key and blamed the door for being stubborn.",
+	"[name] has been nominated for “Most Creative Excuse” after saying their homework was eaten by the Wi-Fi.",
+	"[name] was overheard telling Siri “you just don’t understand me” after a wrong answer.",
+	"[name] allegedly spent 15 minutes looking for their phone while using its flashlight.",
+	"Neighbors confirm [name] has been practicing their acceptance speech for an award they were not nominated for.",
+	"[name] reportedly put a pizza in the oven and then forgot why the kitchen was getting warm.",
+	"[name] was seen reading the terms and conditions, which doctors say may be a sign of extreme boredom.",
+	"[name] claims they can sing, but local birds have reportedly started migrating early.",
+	"[name] tried to recharge their brain with tea, but accidentally recharged the whole neighborhood’s gossip instead.",
+	"[name] reportedly told a mosquito “we need to talk about boundaries” at 3 AM.",
+	"[name] was caught trying to sneak snacks into a movie theater inside a laptop bag labelled “homework.”",
+	"[name] has reportedly started a new fitness trend: walking to the fridge and back 50 times a day.",
+	"[name] was overheard saying “I’m not lost, I’m exploring” while walking around the same roundabout.",
+	"[name] allegedly tried to use a selfie stick as a back scratcher and called it “multitasking.”",
+	"[name] reportedly spent 10 minutes trying to open a door that clearly said “push.”",
+	"[name] has been accused of eating the last slice of pizza and then asking who ate the last slice of pizza.",
+	"[name] claims to have a green thumb, but their cactus has requested a transfer.",
+	"[name] was seen explaining a meme to a mirror and laughing before reaching the punchline.",
+	"[name] reportedly tried to solve a Rubik’s cube by staring at it really confidently.",
+	"[name] has been spotted wearing sunglasses indoors because “the future is bright.”",
+	"[name] allegedly told their phone “I’ll charge you tomorrow” and then acted shocked when it died.",
+	"[name] was overheard asking a calculator to “double-check” 2+2.",
+	"[name] has been named “Most Likely to Reply ‘Hmm’ to a 500-word message” for the third year in a row.",
+	"[name] reportedly tried to cook rice without water and invented a new form of crunchy disaster.",
+	"[name] was seen waiting for the elevator to arrive on the ground floor while standing on the ground floor.",
+	"[name] claims they are “just five minutes away” and has been saying it for two hours.",
+	"[name] allegedly tried to return a half-eaten sandwich because “it didn’t taste like the picture.”",
+	"[name] has reportedly started a support group for people who lose their phone while holding it.",
+	"[name] was overheard telling a plant “grow faster, I’m running out of patience.”",
+	"[name] reportedly asked a friend to send the location of the friend’s location."
+];
+
+const recentPicks = new Map();
+
+function pickNews(key) {
+	let recent = recentPicks.get(key) || [];
+	let available = NEWS.map((_, index) => index).filter(index => !recent.includes(index));
+
+	if (!available.length) {
+		recent = [];
+		available = NEWS.map((_, index) => index);
+	}
+
+	const index = available[Math.floor(Math.random() * available.length)];
+	recent.push(index);
+	if (recent.length > 12) recent.shift();
+	recentPicks.set(key, recent);
+	return NEWS[index];
+}
+
 module.exports = {
-  config: {
-    name: "gossip",
-    aliases: ["breaking", "news"],
-    version: "1.5.0",
-    author: "0xMr_King x ┃ Tanin Islam",
-    role: 0,
-    shortDescription: "Generate funny fake news about a group member",
-    longDescription: "Creates a hilarious, completely fictional breaking news story about the mentioned user or replier.",
-    category: "fun",
-    guide: { en: "{pn} @mention or reply to a user's message" }
-  },
+	config: {
+		name: "gossip",
+		aliases: ["breaking", "news"],
+		version: "2.0.0",
+		author: "0xMr_King x ┃ Tanin Islam",
+		role: 0,
+		shortDescription: "Generate a funny fake news story about a group member",
+		longDescription: "Creates a short, funny, completely fictional breaking news story without repeating recent picks.",
+		category: "fun",
+		guide: { en: "{pn} @mention, reply, or use your own profile" }
+	},
 
-  onStart: async function ({ api, event, args, usersData }) {
-    const { threadID, messageID, senderID, messageReply, mentions } = event;
+	onStart: async function ({ api, event, args, usersData }) {
+		const { threadID, messageID, senderID, messageReply, mentions } = event;
 
-    let targetID = null;
+		let targetID = null;
+		if (messageReply && messageReply.senderID)
+			targetID = messageReply.senderID;
+		else if (mentions && Object.keys(mentions).length > 0)
+			targetID = Object.keys(mentions)[0];
+		else if (args[0] && /^\d{3,}$/.test(String(args[0])))
+			targetID = String(args[0]);
+		else
+			targetID = senderID;
 
-    if (messageReply) {
-      targetID = messageReply.senderID;
-    } else if (Object.keys(mentions).length > 0) {
-      targetID = Object.keys(mentions)[0];
-    } else if (args[0]) {
-      targetID = args[0];
-    } else {
-      targetID = senderID;
-    }
+		try {
+			const userData = await usersData.get(targetID);
+			const targetName = (userData && userData.name) || "Our Member";
+			const key = `${threadID}:${targetID}`;
+			const finalNews = pickNews(key).replace(/\[name\]/g, () => targetName);
 
-    try {
-      const userData = await usersData.get(targetID);
-      const targetName = userData?.name || "Our Member";
+			const responseMessage =
+				`🗞️ BREAKING NEWS\n\n` +
+				`${finalNews}\n\n` +
+				`— Aliya News 24/7`;
 
-      // প্রচুর পরিমাণে হাসির ও অদ্ভুত গুজবের কালেকশন
-      const gossipList = [
-        `🚨 ব্রেকিং নিউজ: [name] নাকি গোপনে রাতে ঘুম থেকে উঠে ফ্রিজের সব ঠান্ডা বিরিয়ানি একাই সাবাড় করে দেয়! বাড়ির বিড়ালও আজ সাক্ষী দিয়েছে!`,
-        `📢 এলাকা জুড়ে চাঞ্চল্য: [name] নাকি শেষমেশ বটের কোডিং দেখে প্রেমে পড়ে গেছে! সে এখন মোবাইল স্ক্রিনকে জড়িয়ে ধরে 'আই লাভ ইউ' বলছে!`,
-        `🔥 চাঞ্চল্যকর তথ্য: নাসার বিজ্ঞানীরা জানিয়েছেন, [name] এর মাথার ভেতরের বুদ্ধির পরিমাণ আর একটা খালি ডাবের ভেতরের পানির পরিমাণ একদম সমান!`,
-        `🚨 বড় খবর: ফেসবুক নাকি স্ক্রিনশট নেওয়ার অপরাধে [name] কে আজীবন নিষিদ্ধ করার কথা ভাবছে! ক্রাশের আইডি ঘাঁটতে গিয়ে ধরা খেয়েছেন তিনি!`,
-        `📢 এইমাত্র পাওয়া সংবাদ: [name] নাকি সিদ্ধান্ত নিয়েছেন তিনি আর বিয়ে করবেন না! বাকি জীবনটা ফেসবুক গ্রুপে মিমি দেখেই কাটিয়ে দেবেন!`,
-        `💀 সূত্র জানিয়েছে: [name] নাকি গোসল করার ভয়ে গত ৩ দিন ধরে সুগন্ধি পাউডার আর বডি স্প্রে মেখে ঘুরে বেড়াচ্ছেন! গন্ধ ছড়ানোর দায়ে মামলা হতে পারে!`,
-        `🚨 এক্সক্লুসিভ: [name] নাকি মেসেঞ্জারে রিপ্লাই দেওয়ার নতুন বিশ্ব রেকর্ড করেছেন— টানা ৩ দিন পর মাত্র একটা 'হুম' লিখে রেকর্ড গড়লেন তিনি!`,
-        `📢 অদ্ভুত খবর: [name] নাকি গোপনে আয়নার সামনে দাঁড়িয়ে হিরো আলমের মতো পোজ দিয়ে টিকটক বানানোর প্র্যাকটিস করেন!`,
-        `🔥 গোপন তথ্য ফাঁস: [name] নাকি রাস্তায় ১০ টাকার নোট কুড়িয়ে পেয়ে খুশিতে পুরো এলাকায় ৫০০ টাকার মিষ্টি বিতরণ করে ফেলেছেন!`,
-        `🚨 সাবধান গ্রুপবাসী: গবেষকরা দাবি করেছেন, [name] যখনই গ্রুপে মেসেজ দেয়, তখনই নাকি আশেপাশের ৩ কিলোমিটার এলাকার ইন্টারনেট স্পিড কমে যায়!`,
-        `📢 ব্রেকিং: [name] নাকি চা খাওয়ার সময় কাপের ভেতরে বিস্কুট ডুবিয়ে তুলতে গিয়ে বিস্কুট হারিয়ে ফেলেছেন! এই শোকে তিনি আজ ভাত খাবেন না!`,
-        `💀 ক্রাইম রিপোর্ট: [name] এর বিরুদ্ধে গুরুতর অভিযোগ! সে নাকি রাতে মেসেঞ্জারে 'একটিভ' থেকেও সবাইকে বলছে— "আমি তো ঘুমিয়ে গিয়েছিলাম!"`,
-        `🚨 এইমাত্র পাওয়া খবর: [name] নাকি চাঁদে জমি কেনার জন্য তার সাইকেল বিক্রি করার সিদ্ধান্ত নিয়েছেন! ইসরো তাকে খুঁজছে!`,
-        `📢 গোপন বৈঠক: [name] নাকি মশার সাথে চুক্তি করেছেন যে— "আমাকে কামড়াবি না, তোদের আমি গ্রুপের বাকি মেম্বারদের আইডির লিংক দিয়ে দেব!"`,
-        `🔥 তোলপাড়: [name] নাকি তার ক্রাশের 'Haha' রিঅ্যাক্ট দেখে খুশিতে বাড়ির ছাদে উঠে নাগিন ড্যান্স দিয়েছেন!`,
-        `🚨 মহাজাগতিক ঘটনা: জ্যোতিষীরা বলেছেন, [name] এর সিঙ্গেল থাকার একমাত্র কারণ হলো সে অতিরিক্ত সুন্দর আর কিউট (নিজের কল্পনায়)!`,
-        `📢 অবাক করা কাণ্ড: [name] নাকি বাজারে গিয়ে দোকানদারকে বলেছেন, "ভাই এক কেজি ইমোজি দিন, গ্রুপে চ্যাট করতে লাগবে!"`,
-        `💀 সর্বশেষ আপডেট: [name] নাকি রাতে স্বপ্ন দেখেছেন তিনি ফেসবুকের মালিক হয়ে গেছেন এবং গ্রুপের সবাইকে গ্রুপ থেকে কিক মেরে দিয়েছেন!`,
-        `🚨 ব্রেকিং নিউজ: ইলন মাস্ক নাকি [name] কে মঙ্গলে পাঠানোর সিদ্ধান্ত নিয়েছেন, কারণ তার মতো অলস মানুষ পৃথিবীতে আর একটাও খুঁজে পাওয়া যায়নি!`,
-        `📢 বিশেষ প্রতিবেদন: [name] নাকি বাথরুমে ঢুকে গান গাওয়ার সময় নিজেই নিজের কন্ঠ শুনে ভয়ে অজ্ঞান হয়ে গিয়েছিলেন!`,
-        `🔥 হাটে হাঁড়ি ভাঙলো: [name] নাকি গোপনে লটারির টিকিট কেটেছিলেন, প্রাইজ না পেয়ে এখন বলছেন— "টাকা দিয়ে কী হবে, মনটাই আসল!"`,
-        `🚨 ফ্ল্যাশ নিউজ: [name] নাকি আজকে চ্যাটিং করতে করতে ঘুমিয়ে পড়েছেন এবং তার নাক ডাকার আওয়াজে গ্রুপের মেসেজ কাপছে!`,
-        `📢 গোয়েন্দা রিপোর্ট: [name] নাকি প্রতিদিন অন্তত ৫০ বার নিজের প্রোফাইল নিজে দেখে আর ভাবে— "ইশ! আমি এত সুন্দর কেন!"`,
-        `💀 দুসংবাদ: [name] এর ফোনের চার্জ শেষ হয়ে যাওয়ায় সে এখন হাতপাখা দিয়ে ফোনে হাওয়া দিচ্ছে চার্জ বাড়ানোর আশায়!`,
-        `🚨 চাঞ্চল্যকর খবর: [name] নাকি আজকে ভুল করে চিনি ভেবে তরকারিতে লবণ ঢেলে দিয়েছেন, এখন সেই তরকারি গ্রুপ মেম্বারদের খাওয়াতে চান!`,
-        `📢 অবাক তথ্য: [name] নাকি রাস্তায় কোনো কিউট বাচ্চা দেখলেই পকেট থেকে চকলেট বের করে নিজেই খেয়ে ফেলে দেখানোর জন্য!`,
-        `🔥 লাইভ আপডেট: [name] নাকি দাবি করেছেন যে তিনি বটের চেয়েও বেশি বুদ্ধিমান! বট এখন তাকে কোডিং চ্যালেঞ্জ করার প্রস্তুতি নিচ্ছে!`,
-        `🚨 এইমাত্র খবর এলো: [name] নাকি তার পুরনো ছেঁড়া মোজা দিয়ে চা ছাঁকার নতুন বৈজ্ঞানিক পদ্ধতি আবিষ্কার করেছেন!`,
-        `📢 তোলপাড় সৃষ্টি: [name] নাকি বাজারে গিয়ে মুরগির সাথে দরদাম করতে গিয়ে নিজেই ডিম পাড়ার হুমকি দিয়ে এসেছেন!`,
-        `💀 গোপন ডায়েরি: [name] নাকি প্রতিদিন রাতে ঘুমানোর আগে বিরিয়ানির ছবি দেখে জিভে জল এনে মনের সুখে পানি খেয়ে ঘুমিয়ে পড়েন!`
-      ];
-
-      // র‍্যান্ডমলি একটি গুজব সিলেক্ট করা
-      const randomGossip = gossipList[Math.floor(Math.random() * gossipList.length)];
-      
-      // [name] লেখা জায়গায় ইউজারের নাম বসানো
-      const finalNews = randomGossip.replace("[name]", `⚡ ${targetName} ⚡`);
-
-      const responseMessage = 
-        `🗞️ ───〔 𝐁𝐑𝐄𝐀𝐊𝐈𝐍𝐆 𝐍𝐄𝐖𝐒 〕─── 🗞️\n` +
-        `━━━━━━━━━━━━━━━━━━━━━━\n\n` +
-        `${finalNews}\n\n` +
-        `━━━━━━━━━━━━━━━━━━━━━━\n` +
-        `📣 প্রতিবেদন: 𝐌𝐫. 𝐊𝐢𝐧𝐠 𝐍𝐞𝐰𝐬 𝟐𝟒/𝟕`;
-
-      return api.sendMessage(responseMessage, threadID, messageID);
-
-    } catch (error) {
-      return api.sendMessage({ body: "❌ | নিউজ তৈরি করতে গিয়ে রিপোর্টার নিজেই অজ্ঞান হয়ে গেছে!" }, threadID, messageID);
-    }
-  }
+			return api.sendMessage(responseMessage, threadID, messageID);
+		}
+		catch (error) {
+			return api.sendMessage({ body: "× Error: Could not create the news story. Please try again." }, threadID, messageID);
+		}
+	}
 };
-        

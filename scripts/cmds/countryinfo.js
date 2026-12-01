@@ -26,20 +26,20 @@ module.exports = {
                 bn: {
                         noInput: "× বেবি, একটি দেশের নাম তো দাও! 🚩",
                         title: ">🎀 বেবি, এই নাও তোমার %1 দেশের তথ্য\n\n",
-                        notFound: "× \"%1\" দেশের তথ্য খুঁজে পাওয়া যায়নি। প্রয়োজনে Contact 0xMr_King x ┃ Tanin Islam।",
-                        error: "× সমস্যা হয়েছে: %1। প্রয়োজনে Contact 0xMr_King x ┃ Tanin Islam।\n•WhatsApp: 01836298139"
+                        notFound: "× \"%1\" দেশের তথ্য খুঁজে পাওয়া যায়নি। প্রয়োজনে ।",
+                        error: "× Error: %1."
                 },
                 en: {
                         noInput: "× Baby, please provide a country name! 🚩",
                         title: ">🎀 Baby, Here's your %1 Country Information\n\n",
-                        notFound: "× Could not find info for \"%1\". Contact 0xMr_King x ┃ Tanin Islam for help.",
-                        error: "× API error: %1. Contact 0xMr_King x ┃ Tanin Islam for help.\n•WhatsApp: 01836298139"
+                        notFound: "× Could not find info for \"%1\". ",
+                        error: "× API error: %1."
                 },
                 vi: {
                         noInput: "× Cưng ơi, vui lòng cung cấp tên quốc gia! 🚩",
                         title: ">🎀 Cưng ơi, đây là thông tin về %1 nè\n\n",
-                        notFound: "× Không tìm thấy thông tin cho \"%1\". Liên hệ 0xMr_King x ┃ Tanin Islam.",
-                        error: "× Lỗi: %1. Liên hệ 0xMr_King x ┃ Tanin Islam để hỗ trợ.\n•WhatsApp: 01836298139"
+                        notFound: "× Không tìm thấy thông tin cho \"%1\". ",
+                        error: "× Error: %1."
                 }
         },
 

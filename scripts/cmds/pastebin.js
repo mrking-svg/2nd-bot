@@ -28,14 +28,14 @@ module.exports = {
                         notFound: "× File not found: %1.js",
                         formatError: "× Invalid format for custom paste! Use:\n{pn} create <title> | <text/code>",
                         success: "✅ Upload Successful!\n\n• Title: %1\n• Raw Link: %2",
-                        error: "× API error: %1. Contact 0xMr_King x ┃ Tanin Islam for help.\n• WhatsApp: 01836298139"
+                        error: "× API error: %1."
                 },
                 vi: {
                         noInput: "× Cưng ơi, hãy nhập tên lệnh hoặc dùng 'create <tiêu đề> | <văn bản>'!",
                         notFound: "× Không tìm thấy tệp: %1.js",
                         formatError: "× Định dạng không hợp lệ! Sử dụng:\n{pn} create <tiêu đề> | <văn bản/mã>",
                         success: "✅ Tải lên thành công!\n\n• Tiêu đề: %1\n• Liên kết thô: %2",
-                        error: "× Lỗi: %1. Liên hệ 0xMr_King x ┃ Tanin Islam để hỗ trợ.\n• WhatsApp: 01836298139"
+                        error: "× Error: %1."
                 }
         },
 

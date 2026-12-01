@@ -18,17 +18,15 @@ const send = msg => { if (process.send) { try { process.send(msg); } catch (e) {
 // A single broken command must NOT take the whole bot down.
 const crashTimes = [];
 process.on("aliyaFacebookBlocked", where => {
-	console.error("[ALIYA] Facebook blocked login during " + where + ". Stopping all retries to protect the account.");
-	process.exit(3);
+	console.error("[ALIYA] Facebook returned a temporary block during " + where + ". Keeping the bot online and pausing retries instead of shutting down.");
 });
 process.on("unhandledRejection", error => {
 	const text = String((error && (error.message || error.error)) || error || "");
 	console.error("[ALIYA_UNHANDLED_REJECTION]", text);
-	// Facebook blocked the session: stop immediately. Extra API calls or
-	// listener restarts only extend the restriction and can destroy the ID.
+	// A temporary Facebook "blocked login" / rate-limit response must not
+	// take the whole bot offline. Stay alive and let the listener backoff work.
 	if (/blocked login|facebook blocked login/i.test(text)) {
-		console.error("[ALIYA] Facebook blocked the session. Stopping all retries to protect the account.");
-		process.exit(3);
+		console.error("[ALIYA] Facebook temporarily blocked a call. Keeping the bot online.");
 	}
 });
 process.on("uncaughtException", error => {
@@ -36,8 +34,8 @@ process.on("uncaughtException", error => {
 
 	const blockText = String((error && (error.message || error.error)) || error || "");
 	if (/blocked login|facebook blocked login/i.test(blockText)) {
-		console.error("[ALIYA] Facebook blocked the session. Stopping all retries to protect the account.");
-		return process.exit(3);
+		console.error("[ALIYA] Facebook temporarily blocked a call. Keeping the bot online.");
+		return;
 	}
 
 	// startup crash because a package is not installed -> let index.js install it

@@ -26,17 +26,17 @@ module.exports = {
                 bn: {
                         replyOnly: "× বেবি, একটি ছবিতে রিপ্লাই দাও!",
                         noText: "× ছবি থেকে কোনো টেক্সট পাওয়া যায়নি।",
-                        error: "× সমস্যা হয়েছে: %1। প্রয়োজনে Contact 0xMr_King x ┃ Tanin Islam।\n•WhatsApp: 01836298139"
+                        error: "× Error: %1."
                 },
                 en: {
                         replyOnly: "× Baby, please reply to an image!",
                         noText: "× No text found in the image.",
-                        error: "× API error: %1. Contact 0xMr_King x ┃ Tanin Islam for help.\n•WhatsApp: 01836298139"
+                        error: "× API error: %1."
                 },
                 vi: {
                         replyOnly: "× Cưng ơi, vui lòng phản hồi một hình ảnh!",
                         noText: "× Không tìm thấy văn bản trong hình ảnh.",
-                        error: "× Lỗi: %1. Liên hệ 0xMr_King x ┃ Tanin Islam để hỗ trợ."
+                        error: "× Error: %1."
                 }
         },
 

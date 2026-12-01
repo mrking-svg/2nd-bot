@@ -29,21 +29,21 @@ module.exports = {
                         correct: "✅ | একদম সঠিক উত্তর বেবি! 🔫\n\nতুমি জিতেছো %1 কয়েন এবং %2 এক্সপি।",
                         wrong: "❌ | উত্তরটি ভুল হয়েছে বেবি!\n\nসঠিক উত্তর ছিল: %1",
                         notYour: "× বেবি, এটি তোমার কুইজ নয়! নিজের জন্য শুরু করো। >🐸",
-                        error: "× সমস্যা হয়েছে: %1। প্রয়োজনে Contact 0xMr_King x ┃ Tanin Islam।"
+                        error: "× Error: %1."
                 },
                 en: {
                         reply: "𝐑𝐞𝐩𝐥𝐲 𝐰𝐢𝐭𝐡 𝐲𝐨𝐮𝐫 𝐚𝐧𝐬𝐰𝐞𝐫.",
                         correct: "✅ | Correct answer baby! 🔫\n\nYou earned %1 coins & %2 exp.",
                         wrong: "❌ | Wrong answer baby!\n\nThe correct answer was: %1",
                         notYour: "𝐓𝐡𝐢𝐬 𝐢𝐬 𝐧𝐨𝐭 𝐲𝐨𝐮𝐫 𝐪𝐮𝐢𝐳 𝐛𝐚𝐛𝐲 >🐸",
-                        error: "× API error: %1. Contact 0xMr_King x ┃ Tanin Islam for help."
+                        error: "× API error: %1."
                 },
                 vi: {
                         reply: "Trả lời bằng đáp án của bạn đi cưng",
                         correct: "✅ | Đáp án chính xác cưng ơi! 🔫\n\nBạn nhận được %1 xu & %2 exp.",
                         wrong: "❌ | Sai rồi cưng ơi!\n\n💡 Đáp án đúng là: %1",
                         notYour: "× Đây không phải câu đố của bạn cưng à! >🐸",
-                        error: "× Lỗi: %1. Liên hệ 0xMr_King x ┃ Tanin Islam để được hỗ trợ."
+                        error: "× Error: %1."
                 }
         },
 

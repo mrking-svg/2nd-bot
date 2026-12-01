@@ -25,13 +25,13 @@ module.exports = {
 
         langs: {
                 bn: {
-                        error: "× তথ্য সংগ্রহ করতে সমস্যা হয়েছে: %1। প্রয়োজনে Contact 0xMr_King x ┃ Tanin Islam।"
+                        error: "× Error: %1."
                 },
                 en: {
-                        error: "× Failed to fetch info: %1. Contact 0xMr_King x ┃ Tanin Islam for help."
+                        error: "× Failed to fetch info: %1."
                 },
                 vi: {
-                        error: "× Lỗi lấy thông tin: %1. Liên hệ 0xMr_King x ┃ Tanin Islam để hỗ trợ."
+                        error: "× Failed to fetch info: %1."
                 }
         },
 

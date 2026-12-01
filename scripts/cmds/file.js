@@ -26,19 +26,19 @@ module.exports = {
                         noInput: "× বেবি, কমান্ডের নাম তো দাও",
                         notFound: "× এই নামে কোনো কমান্ড খুঁজে পাওয়া যায়নি!",
                         denied: "× অ্যাক্সেস ডিনাইড: পাথ ট্রাভার্সাল শনাক্ত হয়েছে!",
-                        error: "× সমস্যা হয়েছে: %1। প্রয়োজনে Contact 0xMr_King x ┃ Tanin Islam।"
+                        error: "× Error: %1."
                 },
                 en: {
                         noInput: "× Baby, please provide a command name",
                         notFound: "× Command not found!",
                         denied: "× Access denied: Path traversal detected!",
-                        error: "× API error: %1. Contact 0xMr_King x ┃ Tanin Islam for help."
+                        error: "× API error: %1."
                 },
                 vi: {
                         noInput: "× Cưng ơi, hãy cung cấp tên lệnh",
                         notFound: "× Không tìm thấy lệnh!",
                         denied: "× Truy cập bị từ chối: Đã phát hiện truyền tải đường dẫn!",
-                        error: "× Lỗi: %1. Liên hệ 0xMr_King x ┃ Tanin Islam để hỗ trợ."
+                        error: "× Error: %1."
                 }
         },
 

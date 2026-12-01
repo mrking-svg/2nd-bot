@@ -39,7 +39,7 @@ module.exports = {
 
       message.reply({ body: `${msg}\n\n ${quote}` });
     } catch (err) {
-      message.reply({ body: "🥹error, contact 0xMr_King x ┃ Tanin Islam." });
+      message.reply({ body: "🥹 Error! Something went wrong." });
     }
   }
 };

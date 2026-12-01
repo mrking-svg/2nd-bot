@@ -30,19 +30,19 @@ module.exports = {
                         noInput: "× বেবি, সঠিক নিয়ম ব্যবহার করো! 📸\nউদাহরণ: {pn} cat - 5",
                         noResult: "× কোনো ছবি খুঁজে পাওয়া যায়নি।",
                         success: "✅ এই নাও তোমার Unsplash ছবিগুলো বেবি! <😘",
-                        error: "× সমস্যা হয়েছে: %1। প্রয়োজনে Contact 0xMr_King x ┃ Tanin Islam।"
+                        error: "× Error: %1."
                 },
                 en: {
                         noInput: "× Baby, use the correct format! 📸\nExample: {pn} cat - 5",
                         noResult: "× No images found.",
                         success: "✅ Here are your Unsplash images baby! <😘",
-                        error: "× API error: %1. Contact 0xMr_King x ┃ Tanin Islam for help."
+                        error: "× API error: %1."
                 },
                 vi: {
                         noInput: "× Cưng ơi, hãy sử dụng đúng định dạng! 📸\nVí dụ: {pn} cat - 5",
                         noResult: "× Không tìm thấy hình ảnh nào.",
                         success: "✅ Ảnh Unsplash của cưng đây! <😘",
-                        error: "× Lỗi: %1. Liên hệ 0xMr_King x ┃ Tanin Islam để hỗ trợ."
+                        error: "× Error: %1."
                 }
         },
 

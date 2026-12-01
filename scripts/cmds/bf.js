@@ -103,7 +103,7 @@ module.exports.onStart = async function ({ event, api }) {
 
   if (!targetID) {
     return api.sendMessage(
-      { body: "⚠️ কাউকে মেনশন করো বা রিপ্লাই দাও!\n\nউদাহরণ: bf @0xMr_King x ┃ Tanin Islam" },
+      { body: "⚠️ Mention someone or reply to a message!\n\nExample: bf @user" },
       threadID,
       messageID
     );

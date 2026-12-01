@@ -19,12 +19,12 @@ module.exports = {
         langs: {
                 en: {
                         noQuery: "• Please provide a song name.\n\nExample: !spotify Mood Lo-Fi",
-                        error: "× API error: %1. Contact 0xMr_King x ┃ Tanin Islam for help.\n•WhatsApp: 01836298139",
+                        error: "× API error: %1.",
                         success: "✅ Here's Your Spotify song\n• Search: %1"
                 },
                 vi: {
                         noQuery: "• Vui lòng cung cấp từ khóa tìm kiếm! Ví dụ: !spotify Mood Lo-Fi",
-                        error: "× Lỗi API: %1. Liên hệ 0xMr_King x ┃ Tanin Islam để được giúp đỡ.\n•WhatsApp: 01836298139",
+                        error: "× API error: %1.",
                         success: "✅ Here's Your Spotify song\n• Search: %1"
                 }
         },

@@ -90,7 +90,7 @@ module.exports = {
           event.messageID
         );
       } catch (err) {
-        api.sendMessage("🥹error, contact 0xMr_King x ┃ Tanin Islam. " + err.message, event.threadID);
+        api.sendMessage("🥹 Error! Something went wrong. " + err.message, event.threadID);
       }
     }
   }

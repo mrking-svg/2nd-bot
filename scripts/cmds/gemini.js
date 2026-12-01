@@ -22,12 +22,12 @@ module.exports = {
                 en: {
                         noPrompt: "• Baby, please provide a question\n\nExample: {pn} Who are you?",
                         noResponse: "× No response received from AI.",
-                        error: "× API error: %1. Contact 0xMr_King x ┃ Tanin Islam for help.\n•WhatsApp: 01836298139"
+                        error: "× API error: %1."
                 },
                 vi: {
                         noPrompt: "• Cưng ơi, vui lòng nhập câu hỏi! Ví dụ: {pn} Bạn là ai?",
                         noResponse: "× Không nhận được phản hồi từ AI.",
-                        error: "× Lỗi API: %1. Liên hệ 0xMr_King x ┃ Tanin Islam để được trợ giúp.\n•WhatsApp: 01836298139"
+                        error: "× API error: %1."
                 }
         },
 

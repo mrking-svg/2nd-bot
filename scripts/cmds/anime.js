@@ -34,21 +34,21 @@ module.exports = {
                         wait: "🐤 | এনিমে ভিডিও লোড হচ্ছে... একটু অপেক্ষা করো বেবি! <😘",
                         noVid: "× কোনো ভিডিও খুঁজে পাওয়া যায়নি!",
                         success: "✨ | 𝐇𝐞𝐫𝐞'𝐬 𝐲𝐨𝐮𝐫 𝐚𝐧𝐢𝐦𝐞 𝐯𝐢𝐝𝐞𝐨 𝐛𝐚𝐛𝐲 <😘",
-                        error: "× সমস্যা হয়েছে: %1। প্রয়োজনে Contact 0xMr_King x ┃ Tanin Islam।\n•WhatsApp: 01836298139"
+                        error: "× Error: %1."
                 },
                 en: {
                         noCat: "× No anime categories found.",
                         wait: "🐤 | Loading random anime video... Please wait baby! <😘",
                         noVid: "× No videos found.",
                         success: "✨ | 𝐇𝐞𝐫𝐞'𝐬 𝐲𝐨𝐮𝐫 𝐚𝐧𝐢𝐦𝐞 𝐯𝐢𝐝𝐞𝐨 𝐛𝐚𝐛𝐲 <😘",
-                        error: "× API error: %1. Contact 0xMr_King x ┃ Tanin Islam for help.\n•WhatsApp: 01836298139"
+                        error: "× API error: %1."
                 },
                 vi: {
                         noCat: "× Không tìm thấy danh mục anime nào.",
                         wait: "🐤 | Đang tải video anime... Chờ chút nhé cưng! <😘",
                         noVid: "× Không tìm thấy video nào.",
                         success: "✨ | Video anime của cưng đây <😘",
-                        error: "× Lỗi: %1. Liên hệ 0xMr_King x ┃ Tanin Islam để hỗ trợ.\n•WhatsApp: 01836298139"
+                        error: "× Error: %1."
                 }
         },
 

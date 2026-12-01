@@ -5,12 +5,13 @@ const rolling = new Set();
 function parseSmartAmount(str) {
 	if (typeof str !== "string") return parseFloat(str);
 	const units = { k: 1e3, m: 1e6, b: 1e9, t: 1e12 };
-	const match = str.toLowerCase().match(/^(\d+(?:\.\d+)?)([kmbt]?)$/);
+	const match = str.toLowerCase().replace(/,/g, "").match(/^(\d+(?:\.\d+)?)([kmbt]?)$/);
 	if (!match) return parseFloat(str);
 	return parseFloat(match[1]) * (units[match[2]] || 1);
 }
 
 function formatNumber(num) {
+	num = Number(num) || 0;
 	if (num >= 1e12) return (num / 1e12).toFixed(2) + "T";
 	if (num >= 1e9) return (num / 1e9).toFixed(2) + "B";
 	if (num >= 1e6) return (num / 1e6).toFixed(2) + "M";
@@ -40,13 +41,15 @@ module.exports = {
 	config: {
 		name: "dice",
 		aliases: ["roll"],
-		version: "1.1.0",
+		version: "1.2.0",
 		author: "0xMr_King x ┃ Tanin Islam",
 		countDown: 8,
 		role: 0,
-		shortDescription: { en: "Roll the dice and test your luck!" },
+		shortDescription: { en: "Roll the dice and test your luck, with win/loss stats" },
 		category: "Game",
-		guide: { en: "{pn} <amount>   (1K - 20M, supports k/m/b/t)" }
+		guide: {
+			en: "{pn} <amount>   (1K - 20M, supports k/m/b/t)\n{pn} stats — view your stats\n{pn} stats @user / reply — view another user's stats"
+		}
 	},
 
 	onStart: async function ({ args, message, event, usersData }) {
@@ -66,7 +69,16 @@ module.exports = {
 			const userData = await usersData.get(senderID);
 			const money = userData.money || 0;
 			const name = await usersData.getName(senderID);
-			const betInput = args[0];
+			const targetID = resolveTargetID(event, senderID);
+			const targetName = String(targetID) === String(senderID) ? name : await usersData.getName(targetID);
+
+			// Stats-only mode
+			if (/^(stats|info|record|history)$/i.test(args[0] || "")) {
+				const targetData = String(targetID) === String(senderID) ? userData : await usersData.get(targetID);
+				return message.reply({ body: statsMessage(targetName, targetData.diceStats) });
+			}
+
+			const betInput = findBetInput(args);
 			if (!betInput) {
 				return message.reply(
 					">🎲 ( 𝐃𝐈𝐂𝐄 𝐆𝐀𝐌𝐄 )\n" +
@@ -96,10 +108,20 @@ module.exports = {
 			const [d1, d2] = rollDicePair(isWin, WIN_SUM);
 			const sum = d1 + d2;
 			const balanceChange = isWin ? betAmount * (PAYOUT - 1) : -betAmount;
-			await usersData.set(senderID, { money: money + balanceChange, diceLimit: quota.nextQuota });
+
+			const targetData = String(targetID) === String(senderID) ? userData : await usersData.get(targetID);
+			const stats = updateStats(targetData.diceStats, isWin, isWin ? balanceChange : 0, isWin ? 0 : betAmount);
+
+			if (String(targetID) === String(senderID)) {
+				await usersData.set(senderID, { money: money + balanceChange, diceLimit: quota.nextQuota, diceStats: stats });
+			}
+			else {
+				await usersData.set(senderID, { money: money + balanceChange, diceLimit: quota.nextQuota });
+				await usersData.set(targetID, { diceStats: stats });
+			}
 
 			const header = `>🎲 (  ${name} )\n━━━━━━━━━━━━━━━━━━\n`;
-			const footer = `\n━━━━━━━━━━━━━━━━━━\n🎲 | 𝐑𝐨𝐥𝐥𝐬: ${quota.nextQuota.count}/𝟒𝟎\n• 𝐄𝐧𝐣𝐨𝐲 𝐛𝐛𝐲🐉 🍀`;
+			const footer = `\n━━━━━━━━━━━━━━━━━━\n🎲 | 𝐑𝐨𝐥𝐥𝐬: ${quota.nextQuota.count}/𝟒𝟎\n${statsLine(targetName, stats)}\n• 𝐄𝐧𝐣𝐨𝐲 𝐛𝐛𝐲🐉 🍀`;
 			const diceLine = `🎲 | [ ${diceFace(d1)} | ${diceFace(d2)} ] = ${sum}\n`;
 
 			if (isWin) {
@@ -122,3 +144,44 @@ module.exports = {
 		}
 	}
 };
+
+function resolveTargetID(event, senderID) {
+	const mentions = event && event.mentions && typeof event.mentions === "object" ? event.mentions : {};
+	const mentionID = Object.keys(mentions)[0];
+	const replyID = event && event.messageReply && event.messageReply.senderID;
+	return String(replyID || mentionID || senderID);
+}
+
+function findBetInput(args) {
+	if (!Array.isArray(args)) return null;
+	const bet = args.find(arg => /^\d+(?:\.\d+)?[kmbt]?$/i.test(String(arg).replace(/,/g, "")));
+	return bet || args[0];
+}
+
+function updateStats(previous, won, wonAmount, lostAmount) {
+	const stats = {
+		wins: Number(previous && previous.wins) || 0,
+		losses: Number(previous && previous.losses) || 0,
+		totalWon: Number(previous && previous.totalWon) || 0,
+		totalLost: Number(previous && previous.totalLost) || 0
+	};
+	if (won) {
+		stats.wins += 1;
+		stats.totalWon += wonAmount;
+	}
+	else {
+		stats.losses += 1;
+		stats.totalLost += lostAmount;
+	}
+	return stats;
+}
+
+function statsLine(name, stats) {
+	const s = stats || {};
+	return `📊 | 𝐒𝐭𝐚𝐭𝐬 (${name}): 𝐖𝐢𝐧𝐬 ${Number(s.wins) || 0} | 𝐋𝐨𝐬𝐬𝐞𝐬 ${Number(s.losses) || 0}\n💰 | 𝐓𝐨𝐭𝐚𝐥 𝐖𝐨𝐧: $${formatNumber(Number(s.totalWon) || 0)} | 𝐓𝐨𝐭𝐚𝐥 𝐋𝐨𝐬𝐭: $${formatNumber(Number(s.totalLost) || 0)}`;
+}
+
+function statsMessage(name, stats) {
+	const s = stats || {};
+	return `>🎲 ( 𝐃𝐢𝐜𝐞 𝐒𝐭𝐚𝐭𝐬 )\n━━━━━━━━━━━━━━━━━━\n👤 | 𝐔𝐬𝐞𝐫: ${name}\n🏆 | 𝐖𝐢𝐧𝐬: ${Number(s.wins) || 0}\n💀 | 𝐋𝐨𝐬𝐬𝐞𝐬: ${Number(s.losses) || 0}\n💰 | 𝐓𝐨𝐭𝐚𝐥 𝐖𝐨𝐧: $${formatNumber(Number(s.totalWon) || 0)}\n💸 | 𝐓𝐨𝐭𝐚𝐥 𝐋𝐨𝐬𝐭: $${formatNumber(Number(s.totalLost) || 0)}\n━━━━━━━━━━━━━━━━━━`;
+}
