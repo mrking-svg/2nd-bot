@@ -1,10 +1,27 @@
 const axios = require('axios');
 
+// The handler passes { api, event, message, ... } but NEVER a `reply` function.
+// Never rely on a `reply` parameter. Send via `message.reply` when available,
+// otherwise fall back to `api.sendMessage` directly.
+function sendMessage(api, event, message, text) {
+  const content = String(text == null ? "" : text);
+  if (message && typeof message.reply === "function") {
+    return message.reply(content);
+  }
+  if (message && typeof message.send === "function") {
+    return message.send(content);
+  }
+  if (api && typeof api.sendMessage === "function") {
+    return api.sendMessage(content, event.threadID, event.messageID);
+  }
+  return Promise.resolve();
+}
+
 module.exports = {
   config: {
     name: "animequiz",
     aliases: ["aniqz"],
-    version: "2.0.0",
+    version: "2.1.0",
     author: "0xMr_King x ┃ Tanin Islam",
     countDown: 7,
     role: 0,
@@ -14,26 +31,27 @@ module.exports = {
     guide: "{pn}"
   },
 
-  onStart: async function ({ api, event, reply }) {
+  onStart: async function ({ api, event, message }) {
+    const reply = (text) => sendMessage(api, event, message, text);
     try {
       const res = await axios.get('https://aliya-game.vercel.app/api/game/animequiz/random');
 
-      if (!res.data.success || !res.data.data) {
-        return reply("⚠️ Server theke quiz fetch kora jayni. Onno kono game try koro!");
+      if (!res.data || !res.data.success || !res.data.data) {
+        return reply("⚠️ Could not fetch a quiz right now. Try another game!");
       }
 
       const quiz = res.data.data;
-      const mediaUrl = quiz.activeMedia || quiz.media.imgur || quiz.media.drive;
+      const mediaUrl = quiz.activeMedia || (quiz.media && (quiz.media.imgur || quiz.media.drive));
 
       let msg = "✨ ─── [ ANIME QUIZ ] ─── ✨\n\n";
       msg += `❓ Question: ${quiz.title}\n\n`;
 
       const labels = ["A", "B", "C", "D"];
-      quiz.options.forEach((opt, idx) => {
-        msg += `[ ${labels[idx]} ] ${opt}\n`;
+      (quiz.options || []).forEach((opt, idx) => {
+        msg += `[ ${labels[idx] || idx} ] ${opt}\n`;
       });
 
-      const rewardText = global.utils?.formatCompact ? global.utils.formatCompact(10000) : "10,000";
+      const rewardText = global.utils && global.utils.formatCompact ? global.utils.formatCompact(10000) : "10,000";
       msg += `\n🎁 Reward: $${rewardText}\n`;
       msg += "⏱️ Reply with option (A/B/C/D or 1/2/3/4)";
 
@@ -42,7 +60,7 @@ module.exports = {
         messageID: null,
         author: event.senderID,
         correctIndex: quiz.correctIndex,
-        options: quiz.options,
+        options: quiz.options || [],
         answered: false
       };
 
@@ -54,14 +72,14 @@ module.exports = {
           global.GoatBot.onReply.set(info.messageID, replyData);
           return;
         } catch (e) {
-          if (quiz.media.drive && mediaUrl !== quiz.media.drive) {
+          if (quiz.media && quiz.media.drive && mediaUrl !== quiz.media.drive) {
             try {
               const driveStream = (await axios.get(quiz.media.drive, { responseType: 'stream', timeout: 5000 })).data;
               const info = await api.sendMessage({ body: msg, attachment: driveStream }, event.threadID, event.messageID);
               replyData.messageID = info.messageID;
               global.GoatBot.onReply.set(info.messageID, replyData);
               return;
-            } catch (err) {}
+            } catch (err) { /* fall through to plain message */ }
           }
         }
       }
@@ -75,14 +93,15 @@ module.exports = {
     }
   },
 
-  onReply: async function ({ api, event, Reply, Users, reply }) {
-    if (event.senderID !== Reply.author) return;
+  onReply: async function ({ api, event, Reply, Users, message }) {
+    const reply = (text) => sendMessage(api, event, message, text);
+    if (!Reply || event.senderID !== Reply.author) return;
 
     if (Reply.answered) {
-      return reply("⚠️ Tui eita ekbar uttor diye felechos!");
+      return reply("⚠️ You already answered this one!");
     }
 
-    const input = event.body.trim().toUpperCase();
+    const input = String(event.body || "").trim().toUpperCase();
     let userAns = -1;
 
     if (["A", "1"].includes(input)) userAns = 0;
@@ -95,21 +114,21 @@ module.exports = {
     }
 
     Reply.answered = true;
-    global.GoatBot.onReply.delete(Reply.messageID);
+    if (global.GoatBot && global.GoatBot.onReply) global.GoatBot.onReply.delete(Reply.messageID);
 
     const labels = ["A", "B", "C", "D"];
-    const correctAnsText = Reply.options[Reply.correctIndex] || "N/A";
-    const correctLabel = labels[Reply.correctIndex];
+    const options = Reply.options || [];
+    const correctAnsText = options[Reply.correctIndex] || "N/A";
+    const correctLabel = labels[Reply.correctIndex] || String(Reply.correctIndex);
 
     if (userAns === Reply.correctIndex) {
       const reward = 10000;
-      await Users.increaseMoney(event.senderID, reward);
-      const prizeText = global.utils?.formatCompact ? global.utils.formatCompact(reward) : reward.toLocaleString();
-      return reply(`🎉 𝗖𝗢𝗡𝗚𝗥𝗔𝗧𝗨𝗟𝗔𝗧𝗜𝗢𝗡𝗦!\n\nTor uttor shothik hoyeche!\n💰 Prize Received: $${prizeText}`);
+      if (Users && typeof Users.increaseMoney === "function") await Users.increaseMoney(event.senderID, reward);
+      const prizeText = global.utils && global.utils.formatCompact ? global.utils.formatCompact(reward) : reward.toLocaleString();
+      return reply(`🎉 CONGRATULATIONS!\n\nYour answer is correct!\n💰 Prize Received: $${prizeText}`);
     } else {
       const stylishAns = `❮ ${correctLabel} ❯  ❯❯ ${correctAnsText.toUpperCase()} ❮❮`;
-      return reply(`❌ 𝗪𝗥𝗢𝗡𝗚 𝗔𝗡𝗦𝗪𝗘𝗥!\n\n💰 Added Balance: $0\n\n📌 𝗖𝗼𝗿𝗿𝗲𝗰𝘁 𝗔𝗻𝘀𝘄𝗲𝗿: ${stylishAns}`);
+      return reply(`❌ WRONG ANSWER!\n\n💰 Added Balance: $0\n\n📌 Correct Answer: ${stylishAns}`);
     }
   }
 };
-          

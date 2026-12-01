@@ -1,165 +1,222 @@
 const axios = require("axios");
 
-const FOLDER_ID = "1Rn8OyCScfbyhf9eQ2rYL1xQM-DGPsUAU";
-const AUDIO_EXTS = [".mp3", ".wav", ".m4a", ".ogg", ".aac", ".flac"];
-
-// Tracks recently played file IDs per thread so the same track isn't repeated right away
+const FOLDER_ID = process.env.LOFI_FOLDER_ID || process.env.GOOGLE_DRIVE_FOLDER_ID || "1Rn8OyCScfbyhf9eQ2rYL1xQM-DGPsUAU";
+const AUDIO_EXTS = [".mp3", ".wav", ".m4a", ".ogg", ".aac", ".flac", ".opus"];
 const recentByThread = new Map();
 
 function isAudioFile(name = "") {
-  const lower = String(name).toLowerCase();
-  return AUDIO_EXTS.some((ext) => lower.endsWith(ext));
+	const lower = String(name).toLowerCase();
+	return AUDIO_EXTS.some((ext) => lower.endsWith(ext));
 }
 
-function pickUniqueFileId(threadID, candidates) {
-  if (!candidates || candidates.length === 0) return "";
-  if (candidates.length === 1) return candidates[0];
+function decodeEntities(text = "") {
+	return String(text)
+		.replace(/<[^>]*>/g, "")
+		.replace(/&amp;/g, "&")
+		.replace(/&lt;/g, "<")
+		.replace(/&gt;/g, ">")
+		.replace(/&quot;/g, '"')
+		.replace(/&#39;|&apos;/g, "'")
+		.replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
+		.replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)))
+		.replace(/\s+/g, " ")
+		.trim();
+}
 
-  const key = String(threadID);
-  const history = recentByThread.get(key) || [];
+function react(api, emoji, messageID) {
+	try {
+		if (api && typeof api.setMessageReaction === "function")
+			api.setMessageReaction(emoji, messageID, () => {}, true);
+	} catch (_) {}
+}
 
-  // Keep history window slightly smaller than total pool so tracks can eventually cycle
-  const maxRemember = Math.max(1, Math.min(history.length, candidates.length - 1));
-  const blocked = new Set(history.slice(-maxRemember));
+function folderIdFrom(value) {
+	const text = String(value || "").trim();
+	if (!text) return null;
+	const match = text.match(/\/folders\/([A-Za-z0-9_-]{10,})/);
+	if (match) return match[1];
+	const id = text.match(/\b([A-Za-z0-9_-]{20,})\b/);
+	return id ? id[1] : null;
+}
 
-  let pool = candidates.filter((id) => !blocked.has(id));
-  if (pool.length === 0) {
-    recentByThread.set(key, []);
-    pool = candidates;
-  }
+async function fetchFolderHtml(folderId) {
+	const urls = [
+		`https://drive.google.com/embeddedfolderview?id=${folderId}&hl=en`,
+		`https://drive.google.com/drive/folders/${folderId}?hl=en&usp=sharing`,
+		`https://docs.google.com/uc?export=list&id=${folderId}`
+	];
+	let lastError;
+	for (const url of urls) {
+		try {
+			const res = await axios.get(url, {
+				timeout: 25000,
+				headers: { "User-Agent": "Mozilla/5.0" }
+			});
+			const html = String(res.data || "");
+			if (html.trim()) return html;
+		} catch (err) {
+			lastError = err;
+		}
+	}
+	throw lastError || new Error("Could not load the Drive folder.");
+}
 
-  const chosen = pool[Math.floor(Math.random() * pool.length)];
-  const updated = [...history, chosen].slice(-Math.max(1, candidates.length - 1));
-  recentByThread.set(key, updated);
+function parseFiles(html) {
+	const files = [];
+	const seen = new Set();
+	const names = new Map();
 
-  return chosen;
+	const add = (id, name) => {
+		if (!id || id.length < 10) return;
+		if (!names.has(id)) names.set(id, null);
+		if (name && !names.get(id)) names.set(id, decodeEntities(name));
+		if (!seen.has(id)) {
+			seen.add(id);
+			files.push(id);
+		}
+	};
+
+	// New Drive folder markup: <div class="flip-entry" id="entry-ID"> ... <div class="flip-entry-title">NAME</div>
+	const entryRe = /flip-entry[^>]*\bid="entry-([A-Za-z0-9_-]{10,})"[\s\S]*?flip-entry-title">([\s\S]*?)<\/div>/g;
+	for (const match of html.matchAll(entryRe))
+		add(match[1], match[2]);
+
+	// Older markup and the full Drive page keep the id inside a /file/d/ link.
+	for (const match of html.matchAll(/\/file\/d\/([A-Za-z0-9_-]{10,})/g))
+		add(match[1], null);
+
+	return files.map((id) => ({ id, name: names.get(id) || `${id}.mp3` }));
+}
+
+function pickAudio(threadID, audio) {
+	const key = String(threadID || "global");
+	let recent = recentByThread.get(key) || [];
+	let pool = audio.filter((file) => !recent.includes(file.id));
+	if (!pool.length) {
+		recent = [];
+		pool = audio;
+	}
+	const picked = pool[Math.floor(Math.random() * pool.length)];
+	recent.push(picked.id);
+	const keep = Math.max(0, audio.length - 1);
+	while (recent.length > keep) recent.shift();
+	recentByThread.set(key, recent);
+	if (recentByThread.size > 500) {
+		const firstKey = recentByThread.keys().next().value;
+		recentByThread.delete(firstKey);
+	}
+	return picked;
+}
+
+async function getAudioStream(file) {
+	const urls = [
+		`https://drive.usercontent.google.com/download?id=${file.id}&export=download&confirm=t`,
+		`https://docs.google.com/uc?export=download&id=${file.id}`
+	];
+	let lastError;
+	for (const url of urls) {
+		try {
+			const stream = await global.utils.getStreamFromURL(url, "lofi.mp3");
+			if (stream) return stream;
+		} catch (err) {
+			lastError = err;
+		}
+	}
+	throw lastError || new Error("Could not download the audio file.");
 }
 
 module.exports = {
-  config: {
-    name: "mylofi",
-    aliases: ["lofi"],
-    version: "4.2.0",
-    author: "0xMr_King x Tanin Islam",
-    role: 0,
-    category: "media",
-    guide: {
-      en: "Use {p}mylofi, {p}mylofi sync, or send 🪽"
-    }
-  },
+	config: {
+		name: "mylofi",
+		aliases: ["lofi"],
+		version: "4.2.0",
+		author: "0xMr_King x Tanin Islam",
+		role: 0,
+		shortDescription: {
+			en: "Send a random lofi track"
+		},
+		longDescription: {
+			en: "Picks a random track from the music library, avoids repeats in the same chat, and sends it as an attachment."
+		},
+		category: "media",
+		guide: {
+			en: "{pn} — random lofi track\n{pn} sync — refresh the music library\nsend 🪽 — same as {pn}"
+		}
+	},
 
-  onChat: async function ({ api, event }) {
-    if (event.senderID == api.getCurrentUserID()) return;
-    const msg = event.body ? event.body.trim() : "";
-    if (msg === "🪽") {
-      return handleDriveAudio(api, event);
-    }
-  },
+	onChat: async function ({ api, event }) {
+		if (String(event.senderID) === String(api.getCurrentUserID())) return;
+		const msg = event.body ? event.body.trim() : "";
+		if (msg === "🪽") return handleDriveAudio(api, event, null);
+	},
 
-  onStart: async function ({ api, event, args }) {
-    if (args && args[0] && args[0].toLowerCase() === "sync") {
-      return handleDriveSync(api, event);
-    }
-    return handleDriveAudio(api, event);
-  }
+	onStart: async function ({ api, event, args }) {
+		const first = args && args[0] ? String(args[0]) : "";
+		const isSync = first.toLowerCase() === "sync";
+		const folderArg = isSync ? (args[1] || "") : first;
+		const folderId = folderIdFrom(folderArg) || FOLDER_ID;
+		if (isSync) return handleDriveSync(api, event, folderId);
+		return handleDriveAudio(api, event, folderId);
+	}
 };
 
-async function fetchFolderHtml(folderId) {
-  try {
-    const res = await axios.get(`https://drive.google.com/embeddedfolderview?id=${folderId}`);
-    return res.data;
-  } catch (_) {
-    const res = await axios.get(`https://docs.google.com/uc?export=list&id=${folderId}`);
-    return res.data;
-  }
+async function handleDriveSync(api, event, folderId) {
+	const { threadID, messageID } = event;
+	try {
+		react(api, "⏳", messageID);
+		const files = parseFiles(await fetchFolderHtml(folderId));
+		const audio = files.filter((file) => isAudioFile(file.name));
+		react(api, "✅", messageID);
+		return api.sendMessage(
+			`✅ Library refreshed!\n\n• Total tracks: ${audio.length}`,
+			threadID,
+			messageID
+		);
+	} catch (err) {
+		console.error("mylofi sync:", err.message);
+		react(api, "❌", messageID);
+		return api.sendMessage(
+			"❌ Could not load the music library. Please try again later.",
+			threadID,
+			messageID
+		);
+	}
 }
 
-async function handleDriveSync(api, event) {
-  const { threadID, messageID } = event;
-  try {
-    api.setMessageReaction("⏳", messageID, () => {}, true);
+async function handleDriveAudio(api, event, folderId) {
+	const { threadID, messageID } = event;
+	try {
+		react(api, "🛜", messageID);
+		const files = parseFiles(await fetchFolderHtml(folderId || FOLDER_ID));
+		const audio = files.filter((file) => isAudioFile(file.name));
+		if (!audio.length) {
+			react(api, "❌", messageID);
+			return api.sendMessage("🎵 No tracks are available right now. Please try again later.", threadID, messageID);
+		}
 
-    const htmlData = await fetchFolderHtml(FOLDER_ID);
-    const matches = [...htmlData.matchAll(/"([^"]+)"\s*,\s*\[\s*"([^"]+)"\s*,\s*([0-9]+)\s*,\s*"([^"]+)"/g)];
+		const picked = pickAudio(threadID, audio);
+		const stream = await getAudioStream(picked);
+		react(api, "🪽", messageID);
 
-    let totalFiles = 0;
-    let audioCount = 0;
-
-    if (matches.length > 0) {
-      totalFiles = matches.length;
-      for (const m of matches) {
-        if (isAudioFile(m[2])) audioCount++;
-      }
-    } else {
-      const fallbackMatches = [...htmlData.matchAll(/\/file\/d\/([a-zA-Z0-9_-]+)\/view/g)];
-      totalFiles = fallbackMatches.length;
-      audioCount = totalFiles;
-    }
-
-    api.setMessageReaction("✅", messageID, () => {}, true);
-
-    const report =
-      `📁 Sync Successful!\n\n` +
-      `• Total Files: ${totalFiles}\n` +
-      `• MP3 / Audio Files: ${audioCount}`;
-
-    return api.sendMessage(report, threadID, messageID);
-  } catch (err) {
-    console.error(err);
-    api.setMessageReaction("❌", messageID, () => {}, true);
-    return api.sendMessage("❌ Failed to sync Google Drive folder.", threadID, messageID);
-  }
+		return api.sendMessage(
+			{
+				body: `🎵 Here is your lofi track:\n${picked.name}`,
+				attachment: stream
+			},
+			threadID,
+			messageID,
+			(err) => {
+				react(api, err ? "❌" : "🍃", messageID);
+				if (err) api.sendMessage("❌ Could not send the audio file.", threadID, messageID);
+			}
+		);
+	} catch (err) {
+		console.error("mylofi:", err.message);
+		react(api, "❌", messageID);
+		return api.sendMessage(
+			"❌ Could not load a track right now. Please try again later.",
+			threadID,
+			messageID
+		);
+	}
 }
-
-async function handleDriveAudio(api, event) {
-  const { threadID, messageID } = event;
-  try {
-    api.setMessageReaction("🛜", messageID, () => {}, true);
-
-    const htmlData = await fetchFolderHtml(FOLDER_ID);
-    const matches = [...htmlData.matchAll(/"([^"]+)"\s*,\s*\[\s*"([^"]+)"\s*,\s*([0-9]+)\s*,\s*"([^"]+)"/g)];
-
-    let candidateIds = [];
-
-    if (matches.length === 0) {
-      const fallbackMatches = [...htmlData.matchAll(/\/file\/d\/([a-zA-Z0-9_-]+)\/view/g)];
-      candidateIds = [...new Set(fallbackMatches.map((m) => m[1]))];
-    } else {
-      const audioMatches = matches.filter((m) => isAudioFile(m[2]));
-      candidateIds = [...new Set(audioMatches.map((m) => m[1]))];
-    }
-
-    if (candidateIds.length === 0) {
-      api.setMessageReaction("❌", messageID, () => {}, true);
-      return api.sendMessage("🎵 No MP3/Audio files found in the folder.", threadID, messageID);
-    }
-
-    const fileId = pickUniqueFileId(threadID, candidateIds);
-
-    api.setMessageReaction("🪽", messageID, () => {}, true);
-    const downloadUrl = `https://docs.google.com/uc?export=download&id=${fileId}`;
-    const stream = await global.utils.getStreamFromURL(downloadUrl, "lofi.mp3");
-
-    return api.sendMessage(
-      {
-        body: "Here is a lofi audio from Mr.King 🪽",
-        attachment: [stream]
-      },
-      threadID,
-      (err) => {
-        if (!err) {
-          api.setMessageReaction("🍃", messageID, () => {}, true);
-        } else {
-          api.setMessageReaction("❌", messageID, () => {}, true);
-          api.sendMessage("❌ Failed to send the audio file.", threadID, messageID);
-        }
-      },
-      messageID
-    );
-  } catch (err) {
-    console.error(err);
-    api.setMessageReaction("❌", messageID, () => {}, true);
-    return api.sendMessage("❌ Failed to load audio from Google Drive.", threadID, messageID);
-  }
-						   }
-	  
