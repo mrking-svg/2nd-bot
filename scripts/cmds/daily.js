@@ -208,11 +208,15 @@ function shortName(name, max) {
 	return s.length > max ? s.slice(0, max - 1) + "..." : s; //[span_82](start_span)[span_82](end_span)
 }
 
+const RED = "#ef4444";
+const GREEN = "#22c55e";
+
 function statusOf(task, state) {
 	const done = Number(state.progress[task.key] || 0); //[span_83](start_span)[span_83](end_span)
-	if (state.claimed[task.key]) return { label: "CLAIMED", color: "#7dffb2", bg: "rgba(38, 166, 102, 0.28)" }; //[span_84](start_span)[span_84](end_span)
-	if (done >= task.target) return { label: "READY", color: "#ffe27a", bg: "rgba(218, 165, 32, 0.30)" }; //[span_85](start_span)[span_85](end_span)
-	return { label: "IN PROGRESS", color: "#8fd0ff", bg: "rgba(56, 140, 220, 0.25)" }; //[span_86](start_span)[span_86](end_span)
+	// Incomplete tasks are RED; complete tasks are GREEN.
+	if (state.claimed[task.key]) return { label: "CLAIMED", color: GREEN, bg: "rgba(34, 197, 94, 0.22)", complete: true }; //[span_84](start_span)[span_84](end_span)
+	if (done >= task.target) return { label: "READY", color: GREEN, bg: "rgba(34, 197, 94, 0.20)", complete: true }; //[span_85](start_span)[span_85](end_span)
+	return { label: "IN PROGRESS", color: RED, bg: "rgba(239, 68, 68, 0.18)", complete: false }; //[span_86](start_span)[span_86](end_span)
 }
 
 async function imageCard(name, uid, tasks, state, prefix, avatarBuf) {
@@ -226,7 +230,7 @@ async function imageCard(name, uid, tasks, state, prefix, avatarBuf) {
 	const padX = 36;
 	const colGap = 20;
 	const boxW = (W - padX * 2 - colGap) / 2;
-	const rowH = 92;
+	const rowH = 116;
 	const rowGap = 10;
 	const leftCount = Math.ceil(tasks.length / 2);
 	const rows = leftCount;
@@ -370,15 +374,11 @@ async function imageCard(name, uid, tasks, state, prefix, avatarBuf) {
 		ctx.font = "bold 14px Arial";
 		ctx.fillText(`${t.detail}  (${done}/${t.target})`, boxX + 64, y + 56, boxW - 190);
 
-		ctx.textAlign = "right";
-		ctx.fillStyle = "#ffd86b";
-		ctx.font = "bold 16px Arial";
-		ctx.fillText(`+${moneyText(t.reward)}`, boxX + boxW - 14, y + 57);
-
+		// progress bar — RED while incomplete, GREEN when complete
 		const bx = boxX + 16;
-		const by = y + rowH - 15;
+		const by = y + rowH - 40;
 		const bw = boxW - 32;
-		const bh = 7;
+		const bh = 8;
 		ctx.fillStyle = "rgba(255, 255, 255, 0.16)";
 		rr(ctx, bx, by, bw, bh, 4);
 		ctx.fill();
@@ -387,6 +387,23 @@ async function imageCard(name, uid, tasks, state, prefix, avatarBuf) {
 			rr(ctx, bx, by, Math.max(8, bw * (done / t.target)), bh, 4);
 			ctx.fill();
 		}
+
+		// WIN REWARD box BELOW progress — red until complete, green when complete
+		const rx = boxX + 64;
+		const ry = by + bh + 5;
+		const rw = 118;
+		const rh = 19;
+		ctx.fillStyle = st.complete ? "rgba(34, 197, 94, 0.16)" : "rgba(239, 68, 68, 0.14)";
+		rr(ctx, rx, ry, rw, rh, 6);
+		ctx.fill();
+		ctx.strokeStyle = st.color;
+		ctx.lineWidth = 1.3;
+		ctx.stroke();
+		ctx.textAlign = "center";
+		ctx.fillStyle = st.color;
+		ctx.font = "bold 12px Arial";
+		ctx.fillText(`+${moneyText(t.reward)}`, rx + rw / 2, ry + 14);
+		ctx.textAlign = "left";
 		ctx.restore();
 	});
 

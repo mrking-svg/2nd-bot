@@ -59,14 +59,55 @@ module.exports = async function (databaseType, userModel, api, fakeGraphql) {
 			let index = _.findIndex(global.db.allUserData, { userID });
 			if (index === -1 && mode === "update") {
 				try {
-					await create_(userID);
-					index = _.findIndex(global.db.allUserData, { userID });
+					// The user may already exist in the DB but not in the in-memory cache.
+					// Reload first; only create a brand-new user if truly absent. This avoids
+					// inserting a duplicate userID (MongoDB E11000) and in-memory races.
+					let restored = null;
+					if (databaseType === "mongodb") {
+						const existing = await userModel.findOne({ userID });
+						if (existing) restored = _.omit(existing.toObject ? existing.toObject() : existing, ["_id", "__v"]);
+					}
+					else if (databaseType === "sqlite") {
+						const existing = await userModel.findOne({ where: { userID } });
+						if (existing) restored = existing.get({ plain: true });
+					}
+					else if (databaseType === "json") {
+						restored = global.db.allUserData.find(u => u.userID == userID) || null;
+					}
+
+					if (restored) {
+						if (index === -1) global.db.allUserData.push(restored);
+						index = _.findIndex(global.db.allUserData, { userID });
+					}
+					else {
+						await create_(userID);
+						index = _.findIndex(global.db.allUserData, { userID });
+					}
 				}
 				catch (err) {
-					throw new CustomError({
-						name: "USER_NOT_FOUND",
-						message: `Can't find user with userID: ${userID} in database`
-					});
+					// DATA_ALREADY_EXISTS / duplicate key: someone inserted concurrently; reload.
+					let restored = null;
+					try {
+						if (databaseType === "mongodb") {
+							const existing = await userModel.findOne({ userID });
+							if (existing) restored = _.omit(existing.toObject ? existing.toObject() : existing, ["_id", "__v"]);
+						}
+						else if (databaseType === "sqlite") {
+							const existing = await userModel.findOne({ where: { userID } });
+							if (existing) restored = existing.get({ plain: true });
+						}
+					}
+					catch (_e) { /* ignore */ }
+					if (restored) {
+						if (_.findIndex(global.db.allUserData, { userID }) === -1) global.db.allUserData.push(restored);
+						index = _.findIndex(global.db.allUserData, { userID });
+					}
+					else {
+						throw new CustomError({
+							name: "USER_NOT_FOUND",
+							message: `Can't find user with userID: ${userID} in database`
+						});
+					}
 				}
 			}
 
@@ -76,11 +117,27 @@ module.exports = async function (databaseType, userModel, api, fakeGraphql) {
 					switch (databaseType) {
 						case "mongodb":
 						case "sqlite": {
-							let dataCreated = await userModel.create(userData);
+							let dataCreated;
+							try {
+								dataCreated = await userModel.create(userData);
+							}
+							catch (err) {
+								// Duplicate key: user already exists in DB but not in cache.
+								// Reload it instead of crashing the command (MongoDB E11000).
+								if (err && (err.code === 11000 || err.code === 11001 || /E11000|duplicate key/i.test(err.message || ""))) {
+									const existing = databaseType === "mongodb"
+										? await userModel.findOne({ userID })
+										: await userModel.findOne({ where: { userID } });
+									if (!existing) throw err;
+									dataCreated = existing;
+								}
+								else throw err;
+							}
 							dataCreated = databaseType === "mongodb" ?
-								_.omit(dataCreated._doc, ["_id", "__v"]) :
+								_.omit(dataCreated._doc || (dataCreated.toObject ? dataCreated.toObject() : dataCreated), ["_id", "__v"]) :
 								dataCreated.get({ plain: true });
-							global.db.allUserData.push(dataCreated);
+							if (_.findIndex(global.db.allUserData, { userID }) === -1)
+								global.db.allUserData.push(dataCreated);
 							return _.cloneDeep(dataCreated);
 						}
 						case "json": {
@@ -120,9 +177,24 @@ module.exports = async function (databaseType, userModel, api, fakeGraphql) {
 
 					switch (databaseType) {
 						case "mongodb": {
-							let dataUpdated = await userModel.findOneAndUpdate({ userID }, dataWillChange, { returnDocument: 'after' });
-							dataUpdated = _.omit(dataUpdated._doc, ["_id", "__v"]);
-							global.db.allUserData[index] = dataUpdated;
+							let dataUpdated = await userModel.findOneAndUpdate(
+								{ userID },
+								{ $set: dataWillChange },
+								{ returnDocument: 'after', upsert: true, setDefaultsOnInsert: true }
+							);
+							if (!dataUpdated) {
+								// Never assume the document exists; re-read, then re-apply.
+								const existing = await userModel.findOne({ userID });
+								dataUpdated = await userModel.findOneAndUpdate(
+									{ userID },
+									{ $set: dataWillChange },
+									{ returnDocument: 'after', upsert: true, setDefaultsOnInsert: true }
+								) || existing;
+							}
+							if (!dataUpdated) throw new CustomError({ name: "USER_NOT_FOUND", message: `Can't find user with userID: ${userID} in database` });
+							dataUpdated = _.omit(dataUpdated._doc || (dataUpdated.toObject ? dataUpdated.toObject() : dataUpdated), ["_id", "__v"]);
+							if (index === -1) global.db.allUserData.push(dataUpdated);
+							else global.db.allUserData[index] = dataUpdated;
 							return _.cloneDeep(dataUpdated);
 						}
 						case "sqlite": {
