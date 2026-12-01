@@ -134,7 +134,13 @@ function pickMatch(users, senderID) {
 
 function convertName(text, fallback) {
 	const value = String(text || '').trim() || String(fallback || '');
-	return convertStyle(value, 'bold');
+	const clean = value
+		.replace(/[\u200B-\u200F\u202A-\u202E\u2060\uFEFF]/g, '')
+		.replace(/\s+/g, ' ')
+		.trim();
+	// Mathematical-bold letters look fine for plain English names, but mixed
+	// Bengali/emoji names can show missing-glyph boxes on some devices.
+	return /^[\x20-\x7E]+$/.test(clean) ? convertStyle(clean, 'bold') : clean;
 }
 
 async function loadImageSafe(url) {

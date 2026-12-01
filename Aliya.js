@@ -202,6 +202,9 @@ global.client = {
 const utils = require("./utils.js");
 global.utils = utils;
 global.textEngine = require("./textEngine.js");
+// Canvas safety layer: registers bundled fonts and makes every card draw plain,
+// readable text instead of missing-glyph boxes for emoji / fancy Unicode names.
+global.cardRender = require("./cardRender.js");
 
 // Some commands resolve their dependencies from global.nodemodule instead of require().
 // Expose any installed/built-in module there so their onLoad hooks work.

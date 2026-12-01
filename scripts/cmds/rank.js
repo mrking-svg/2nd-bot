@@ -4,6 +4,7 @@ const fs = require("fs-extra");
 const path = require("path");
 const axios = require("axios");
 const Canvas = require("canvas");
+const cardText = require("../../cardRender.js");
 
 const { createCanvas, loadImage, GlobalFonts } = Canvas;
 
@@ -61,13 +62,7 @@ function roundRect(ctx, x, y, width, height, radius) {
 }
 
 function fitText(ctx, value, maxWidth) {
-	let text = String(value == null ? "" : value);
-	if (ctx.measureText(text).width <= maxWidth)
-		return text;
-	const suffix = "…";
-	while (text.length > 1 && ctx.measureText(text + suffix).width > maxWidth)
-		text = text.slice(0, -1);
-	return text + suffix;
+	return cardText.clipText(ctx, value, maxWidth);
 }
 
 function formatNumber(value) {
@@ -176,7 +171,8 @@ function drawAvatar(ctx, avatar, name, centerX, centerY, radius) {
 		ctx.textAlign = "center";
 		ctx.font = font(72, "700", "HindSiliguri");
 		ctx.fillStyle = "#a5f3fc";
-		ctx.fillText(String(name || "?").trim().charAt(0).toUpperCase() || "?", centerX, centerY + 26);
+		const letter = Array.from(cardText.sanitize(name || "?")).filter(Boolean)[0] || "?";
+		ctx.fillText(letter.toUpperCase(), centerX, centerY + 26);
 	}
 	ctx.restore();
 
