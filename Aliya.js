@@ -204,7 +204,14 @@ global.utils = utils;
 global.textEngine = require("./textEngine.js");
 // Canvas safety layer: registers bundled fonts and makes every card draw plain,
 // readable text instead of missing-glyph boxes for emoji / fancy Unicode names.
-global.cardRender = require("./cardRender.js");
+// This is fully local (no API/internet). It is optional on purpose: if the file
+// or the canvas module is missing, the bot must still start normally.
+try {
+	global.cardRender = require("./cardRender.js");
+}
+catch (error) {
+	console.error("[ALIYA] Card text helper unavailable, continuing without it:", error && error.message ? error.message : error);
+}
 
 // Some commands resolve their dependencies from global.nodemodule instead of require().
 // Expose any installed/built-in module there so their onLoad hooks work.

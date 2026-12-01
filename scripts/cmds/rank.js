@@ -4,7 +4,6 @@ const fs = require("fs-extra");
 const path = require("path");
 const axios = require("axios");
 const Canvas = require("canvas");
-const cardText = require("../../cardRender.js");
 
 const { createCanvas, loadImage, GlobalFonts } = Canvas;
 
@@ -61,8 +60,38 @@ function roundRect(ctx, x, y, width, height, radius) {
 	ctx.closePath();
 }
 
+function toGraphemes(text) {
+	try {
+		if (typeof Intl !== "undefined" && typeof Intl.Segmenter === "function")
+			return Array.from(new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(text), (item) => item.segment);
+	}
+	catch (e) {}
+	return Array.from(text);
+}
+
+// Truncate without splitting emoji, surrogate pairs, or Bengali letter clusters.
 function fitText(ctx, value, maxWidth) {
-	return cardText.clipText(ctx, value, maxWidth);
+	const text = String(value == null ? "" : value).trim();
+	if (!text) return "";
+	if (ctx.measureText(text).width <= maxWidth) return text;
+
+	const chars = toGraphemes(text);
+	const suffix = "…";
+	let low = 0;
+	let high = chars.length;
+	let best = "";
+	while (low <= high) {
+		const mid = (low + high) >> 1;
+		const candidate = chars.slice(0, mid).join("");
+		if (ctx.measureText(candidate + suffix).width <= maxWidth) {
+			best = candidate;
+			low = mid + 1;
+		}
+		else {
+			high = mid - 1;
+		}
+	}
+	return (best.trim() || chars[0] || "") + suffix;
 }
 
 function formatNumber(value) {
@@ -171,7 +200,7 @@ function drawAvatar(ctx, avatar, name, centerX, centerY, radius) {
 		ctx.textAlign = "center";
 		ctx.font = font(72, "700", "HindSiliguri");
 		ctx.fillStyle = "#a5f3fc";
-		const letter = Array.from(cardText.sanitize(name || "?")).filter(Boolean)[0] || "?";
+		const letter = Array.from(String(name || "?").replace(/[^\p{L}\p{N}]/gu, ""))[0] || "?";
 		ctx.fillText(letter.toUpperCase(), centerX, centerY + 26);
 	}
 	ctx.restore();
