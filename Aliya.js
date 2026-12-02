@@ -45,12 +45,16 @@ process.on("uncaughtException", error => {
 		return process.exit(6);
 	}
 
-	// crash loop guard: many errors in a short time -> restart the core (index.js applies back-off)
+	// Crash loop guard: only a real storm should restart the core. During startup
+	// the threshold is strict (a broken startup must fail fast), but once the bot
+	// is fully loaded a single bad command must never take it offline.
+	const started = !!(global.GoatBot && global.GoatBot.startupDone);
+	const maxErrors = started ? 30 : 8;
 	const now = Date.now();
 	crashTimes.push(now);
 	while (crashTimes.length && now - crashTimes[0] > 60000) crashTimes.shift();
-	if (crashTimes.length >= 8) {
-		console.error("[ALIYA] Too many uncaught errors in 60s - restarting core");
+	if (crashTimes.length >= maxErrors) {
+		console.error(`[ALIYA] Too many uncaught errors in 60s (${crashTimes.length}/${maxErrors}) - restarting core`);
 		process.exit(1);
 	}
 });

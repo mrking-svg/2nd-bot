@@ -24,7 +24,8 @@ module.exports = {
     // Stats-only mode
     if (/^(stats|info|record|history)$/i.test(args[0] || "")) {
       const targetData = String(targetID) === String(senderID) ? userData : await usersData.get(targetID);
-      return message.reply({ body: statsMessage(targetName, targetData.slotStats) });
+      const targetQuota = global.utils.playQuotaStatus(targetData.slotLimit);
+      return message.reply({ body: statsMessage(targetName, targetData.slotStats, targetQuota) });
     }
 
     // 1. Economy Parsing
@@ -95,16 +96,19 @@ module.exports = {
       await usersData.set(targetID, { slotStats: stats });
     }
 
-    const header = `>🎀 (  ${name} )\n━━━━━━━━━━━━━━━━━━\n`;
+    const used = quota.nextQuota.count;
+    const remaining = Math.max(0, quota.limit - used);
+    const header = `>🎀\n`;
+    const resultLine = `• 𝐆𝐚𝐦𝐞 𝐑𝐞𝐬𝐮𝐥𝐭𝐬: [ ${s1} | ${s2} | ${s3} ]`;
+    const spinLine = `• 𝐒𝐩𝐢𝐧𝐬: ${toBold(used)}/${toBold(quota.limit)} • 𝐑𝐞𝐦𝐚𝐢𝐧𝐢𝐧𝐠: ${toBold(remaining)}`;
     const dailyLine = `\n${winRateLine(stats)}`;
-    const footer = `${dailyLine}\n━━━━━━━━━━━━━━━━━━\n🎟️ | 𝐒𝐩𝐢𝐧𝐬: ${quota.nextQuota.count}/𝟒𝟎\n${statsLine(targetName, stats)}\n• 𝐄𝐧𝐣𝐨𝐲 𝐛𝐛𝐲🐉 🍀`;
 
     if (gameResult === "big_jackpot") {
-      return message.reply({ body: `${header}🔥 | 𝐁𝐈𝐆 𝐉𝐀𝐂𝐊𝐏𝐎𝐓!!! 🎉\n💰 | 𝐘𝐨𝐮 𝐰𝐨𝐧: $${formatNumber(betAmount * multiplier)} (5x)\n🎰 | [ ${s1} | ${s2} | ${s3} ]${footer}` });
+      return message.reply({ body: `${header}• 𝐁𝐚𝐛𝐲, 𝐁𝐈𝐆 𝐉𝐀𝐂𝐊𝐏𝐎𝐓! 𝐘𝐨𝐮 𝐰𝐨𝐧 $${toBold(formatNumber(betAmount * multiplier))} (${toBold(multiplier)}x)\n${resultLine}\n${spinLine}${dailyLine}` });
     } else if (gameResult === "small_jackpot") {
-      return message.reply({ body: `${header}🏆 | 𝐒𝐌𝐀𝐋𝐋 𝐉𝐀𝐂𝐊𝐏𝐎𝐓! ✨\n💰 | 𝐘𝐨𝐮 𝐰𝐨𝐧: $${formatNumber(betAmount * multiplier)} (3x)\n🎰 | [ ${s1} | ${s2} | ${s3} ]${footer}` });
+      return message.reply({ body: `${header}• 𝐁𝐚𝐛𝐲, 𝐘𝐨𝐮 𝐰𝐨𝐧 $${toBold(formatNumber(betAmount * multiplier))} (${toBold(multiplier)}x)\n${resultLine}\n${spinLine}${dailyLine}` });
     } else {
-      return message.reply({ body: `${header}💀 | 𝐘𝐨𝐮 𝐛𝐞𝐭: $${formatNumber(betAmount)}\n❌ | 𝐘𝐨𝐮 𝐥𝐨𝐬𝐭 everything!\n🎰 | [ ${s1} | ${s2} | ${s3} ]${footer}` });
+      return message.reply({ body: `${header}• 𝐁𝐚𝐛𝐲, 𝐘𝐨𝐮 𝐥𝐨𝐬𝐭 $${toBold(formatNumber(betAmount))}\n${resultLine}\n${spinLine}${dailyLine}` });
     }
   }
 };
@@ -187,7 +191,7 @@ function readDaily(stats) {
 function winRateLine(stats) {
   const d = readDaily(stats);
   const rate = d.plays > 0 ? ((d.wins / d.plays) * 100).toFixed(1) : "0.0";
-  return `🎯 | 𝐖𝐢𝐧 𝐑𝐚𝐭𝐞 𝐓𝐨𝐝𝐚𝐲: ${rate}% (${d.wins}/${d.plays})`;
+  return `🎯 𝐖𝐢𝐧 𝐑𝐚𝐭𝐞 𝐓𝐨𝐝𝐚𝐲: ${toBold(rate)}% (${toBold(d.wins)}/${toBold(d.plays)})`;
 }
 
 function rankOf(stats) {
@@ -207,7 +211,7 @@ function statsLine(name, stats) {
   return `📊 | 𝐒𝐭𝐚𝐭𝐬 (${name}): 𝐖𝐢𝐧𝐬 ${Number(s.wins) || 0} | 𝐋𝐨𝐬𝐬𝐞𝐬 ${Number(s.losses) || 0}\n💰 | 𝐓𝐨𝐭𝐚𝐥 𝐖𝐨𝐧: $${formatNumber(Number(s.totalWon) || 0)} | 𝐓𝐨𝐭𝐚𝐥 𝐋𝐨𝐬𝐭: $${formatNumber(Number(s.totalLost) || 0)}`;
 }
 
-function statsMessage(name, stats) {
+function statsMessage(name, stats, quota) {
   const s = stats || {};
   const d = readDaily(s);
   const wins = Number(s.wins) || 0;
@@ -215,24 +219,26 @@ function statsMessage(name, stats) {
   const total = wins + losses;
   const profit = d.won - d.lost;
   const rate = d.plays > 0 ? ((d.wins / d.plays) * 100).toFixed(1) : "0.0";
+  const used = quota ? Math.min(Number(quota.count) || 0, Number(quota.limit) || 40) : d.plays;
+  const limit = quota ? (Number(quota.limit) || 40) : 40;
 
   return `# 𝐒𝐋𝐎𝐓 𝐑𝐀𝐍𝐊 𝐈𝐍𝐅𝐎
-• 𝐑𝐚𝐧𝐤: ${rankOf(s)}
-• 𝐖𝐢𝐧𝐬: ${wins}
-• 𝐋𝐨𝐬𝐭: ${losses}
-• 𝐓𝐨𝐭𝐚𝐥 𝐏𝐥𝐚𝐲: ${total}
+• 𝐑𝐚𝐧𝐤: ${toBold(rankOf(s))}
+• 𝐖𝐢𝐧𝐬: ${toBold(wins)}
+• 𝐋𝐨𝐬𝐭: ${toBold(losses)}
+• 𝐓𝐨𝐭𝐚𝐥 𝐏𝐥𝐚𝐲: ${toBold(total)}
 
 # 𝐉𝐀𝐂𝐊𝐏𝐎𝐓 𝐈𝐍𝐅𝐎
-• 𝐌𝐢𝐧𝐢: ${Number(s.mini) || 0}
-• 𝐌𝐞𝐝𝐢𝐮𝐦: ${Number(s.medium) || 0}
-• 𝐑𝐚𝐫𝐞: ${Number(s.rare) || 0}
+• 𝐌𝐢𝐧𝐢: ${toBold(Number(s.mini) || 0)}
+• 𝐌𝐞𝐝𝐢𝐮𝐦: ${toBold(Number(s.medium) || 0)}
+• 𝐑𝐚𝐫𝐞: ${toBold(Number(s.rare) || 0)}
 
 # 𝐒𝐋𝐎𝐓 𝐃𝐀𝐈𝐋𝐘 𝐈𝐍𝐅𝐎
-• 𝐃𝐚𝐢𝐥𝐲 𝐖𝐢𝐧: ${d.wins}
-• 𝐃𝐚𝐢𝐥𝐲 𝐥𝐨𝐬𝐭: ${d.losses}
-• 𝐃𝐚𝐢𝐥𝐲 𝐏𝐫𝐨𝐟𝐢𝐭: ${profit >= 0 ? "+" : "-"}$${formatNumber(Math.abs(profit))}
-• 𝐃𝐚𝐢𝐥𝐲 𝐖𝐢𝐧 𝐑𝐚𝐭𝐞: ${rate}% (${d.wins}/${d.plays})
-• 𝐃𝐚𝐢𝐥𝐲 𝐥𝐢𝐦𝐢𝐭: ${d.plays}/20
+• 𝐃𝐚𝐢𝐥𝐲 𝐖𝐢𝐧: ${toBold(d.wins)}
+• 𝐃𝐚𝐢𝐥𝐲 𝐥𝐨𝐬𝐭: ${toBold(d.losses)}
+• 𝐃𝐚𝐢𝐥𝐲 𝐏𝐫𝐨𝐟𝐢𝐭: ${profit >= 0 ? "+" : "-"}$${toBold(formatNumber(Math.abs(profit)))}
+• 𝐃𝐚𝐢𝐥𝐲 𝐖𝐢𝐧 𝐑𝐚𝐭𝐞: ${toBold(rate)}% (${toBold(d.wins)}/${toBold(d.plays)})
+• 𝐃𝐚𝐢𝐥𝐲 𝐥𝐢𝐦𝐢𝐭: ${toBold(used)}/${toBold(limit)}
 
 • ${name}`;
 }
@@ -252,4 +258,16 @@ function formatNumber(num) {
   if (num >= 1e6) return (num / 1e6).toFixed(2) + "M";
   if (num >= 1e3) return (num / 1e3).toFixed(2) + "K";
   return num.toLocaleString();
+}
+
+// Convert digits/letters to math-bold glyphs so amounts and stats match the
+// card-style text (e.g. 40 -> 𝟒𝟎, 2M -> 𝟐𝐌) without touching emoji.
+function toBold(value) {
+  return Array.from(String(value == null ? "" : value)).map(ch => {
+    const code = ch.codePointAt(0);
+    if (code >= 48 && code <= 57) return String.fromCodePoint(0x1D7CE + code - 48);
+    if (code >= 65 && code <= 90) return String.fromCodePoint(0x1D400 + code - 65);
+    if (code >= 97 && code <= 122) return String.fromCodePoint(0x1D41A + code - 97);
+    return ch;
+  }).join("");
 }

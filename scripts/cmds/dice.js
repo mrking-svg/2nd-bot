@@ -19,6 +19,17 @@ function formatNumber(num) {
 	return num.toLocaleString();
 }
 
+// Math-bold digits/letters keep the card-style numbers readable in Messenger.
+function toBold(value) {
+	return Array.from(String(value == null ? "" : value)).map(ch => {
+		const code = ch.codePointAt(0);
+		if (code >= 48 && code <= 57) return String.fromCodePoint(0x1D7CE + code - 48);
+		if (code >= 65 && code <= 90) return String.fromCodePoint(0x1D400 + code - 65);
+		if (code >= 97 && code <= 122) return String.fromCodePoint(0x1D41A + code - 97);
+		return ch;
+	}).join("");
+}
+
 function rollDie() {
 	return Math.floor(Math.random() * 6) + 1;
 }
@@ -75,7 +86,8 @@ module.exports = {
 			// Stats-only mode
 			if (/^(stats|info|record|history)$/i.test(args[0] || "")) {
 				const targetData = String(targetID) === String(senderID) ? userData : await usersData.get(targetID);
-				return message.reply({ body: statsMessage(targetName, targetData.diceStats) });
+				const targetQuota = global.utils.playQuotaStatus(targetData.diceLimit);
+				return message.reply({ body: statsMessage(targetName, targetData.diceStats, targetQuota) });
 			}
 
 			const betInput = findBetInput(args);
@@ -121,25 +133,25 @@ module.exports = {
 				await usersData.set(targetID, { diceStats: stats });
 			}
 
-			const header = `>🎲 (  ${name} )\n━━━━━━━━━━━━━━━━━━\n`;
+			const header = `>🎲\n`;
+			const used = quota.nextQuota.count;
+			const remaining = Math.max(0, quota.limit - used);
+			const diceLine = `• 𝐆𝐚𝐦𝐞 𝐑𝐞𝐬𝐮𝐥𝐭𝐬: [ ${diceFace(d1)} | ${diceFace(d2)} ] = ${toBold(sum)}`;
+			const rollLine = `• 𝐑𝐨𝐥𝐥𝐬: ${toBold(used)}/${toBold(quota.limit)} • 𝐑𝐞𝐦𝐚𝐢𝐧𝐢𝐧𝐠: ${toBold(remaining)}`;
 			const dailyLine = `\n${winRateLine(stats)}`;
-			const footer = `${dailyLine}\n━━━━━━━━━━━━━━━━━━\n🎲 | 𝐑𝐨𝐥𝐥𝐬: ${quota.nextQuota.count}/𝟒𝟎\n${statsLine(targetName, stats)}\n• 𝐄𝐧𝐣𝐨𝐲 𝐛𝐛𝐲🐉 🍀`;
-			const diceLine = `🎲 | [ ${diceFace(d1)} | ${diceFace(d2)} ] = ${sum}\n`;
 
 			if (isWin) {
 				return message.reply(
-					`${header}🏆 | 𝐘𝐎𝐔 𝐖𝐎𝐍! 🎉\n` +
-					diceLine +
-					`💰 | 𝐏𝐚𝐲𝐨𝐮𝐭: $${formatNumber(betAmount * PAYOUT)} (${PAYOUT}x)\n` +
-					`🪙 | 𝐁𝐚𝐥𝐚𝐧𝐜𝐞: $${formatNumber(money + balanceChange)}${footer}`
+					`${header}• 𝐁𝐚𝐛𝐲, 𝐘𝐨𝐮 𝐰𝐨𝐧 $${toBold(formatNumber(betAmount * PAYOUT))} (${toBold(PAYOUT)}x)\n` +
+					`${diceLine}\n` +
+					`${rollLine}${dailyLine}`
 				);
 			}
 
 			return message.reply(
-				`${header}💀 | 𝐘𝐎𝐔 𝐋𝐎𝐒𝐓! 😢\n` +
-				diceLine +
-				`💸 | 𝐋𝐨𝐬𝐭: $${formatNumber(betAmount)}\n` +
-				`🪙 | 𝐁𝐚𝐥𝐚𝐧𝐜𝐞: $${formatNumber(money + balanceChange)}${footer}`
+				`${header}• 𝐁𝐚𝐛𝐲, 𝐘𝐨𝐮 𝐥𝐨𝐬𝐭 $${toBold(formatNumber(betAmount))}\n` +
+				`${diceLine}\n` +
+				`${rollLine}${dailyLine}`
 			);
 		} finally {
 			rolling.delete(senderID);
@@ -225,7 +237,7 @@ function readDaily(stats) {
 function winRateLine(stats) {
 	const d = readDaily(stats);
 	const rate = d.plays > 0 ? ((d.wins / d.plays) * 100).toFixed(1) : "0.0";
-	return `🎯 | 𝐖𝐢𝐧 𝐑𝐚𝐭𝐞 𝐓𝐨𝐝𝐚𝐲: ${rate}% (${d.wins}/${d.plays})`;
+	return `🎯 | 𝐖𝐢𝐧 𝐑𝐚𝐭𝐞 𝐓𝐨𝐝𝐚𝐲: ${toBold(rate)}% (${toBold(d.wins)}/${toBold(d.plays)})`;
 }
 
 function rankOf(stats) {
@@ -245,7 +257,7 @@ function statsLine(name, stats) {
 	return `📊 | 𝐒𝐭𝐚𝐭𝐬 (${name}): 𝐖𝐢𝐧𝐬 ${Number(s.wins) || 0} | 𝐋𝐨𝐬𝐬𝐞𝐬 ${Number(s.losses) || 0}\n💰 | 𝐓𝐨𝐭𝐚𝐥 𝐖𝐨𝐧: $${formatNumber(Number(s.totalWon) || 0)} | 𝐓𝐨𝐭𝐚𝐥 𝐋𝐨𝐬𝐭: $${formatNumber(Number(s.totalLost) || 0)}`;
 }
 
-function statsMessage(name, stats) {
+function statsMessage(name, stats, quota) {
 	const s = stats || {};
 	const d = readDaily(s);
 	const wins = Number(s.wins) || 0;
@@ -253,6 +265,9 @@ function statsMessage(name, stats) {
 	const total = wins + losses;
 	const profit = d.won - d.lost;
 	const rate = d.plays > 0 ? ((d.wins / d.plays) * 100).toFixed(1) : "0.0";
+	const limit = Number(quota && quota.limit) || 40;
+	const used = Number(quota && quota.count) || 0;
+	const remaining = Math.max(0, limit - used);
 
 	return `# 𝐃𝐈𝐂𝐄 𝐑𝐀𝐍𝐊 𝐈𝐍𝐅𝐎
 • 𝐑𝐚𝐧𝐤: ${rankOf(s)}
@@ -269,8 +284,8 @@ function statsMessage(name, stats) {
 • 𝐃𝐚𝐢𝐥𝐲 𝐖𝐢𝐧: ${d.wins}
 • 𝐃𝐚𝐢𝐥𝐲 𝐥𝐨𝐬𝐭: ${d.losses}
 • 𝐃𝐚𝐢𝐥𝐲 𝐏𝐫𝐨𝐟𝐢𝐭: ${profit >= 0 ? "+" : "-"}$${formatNumber(Math.abs(profit))}
-• 𝐃𝐚𝐢𝐥𝐲 𝐖𝐢𝐧 𝐑𝐚𝐭𝐞: ${rate}% (${d.wins}/${d.plays})
-• 𝐃𝐚𝐢𝐥𝐲 𝐥𝐢𝐦𝐢𝐭: ${d.plays}/20
+• 𝐃𝐚𝐢𝐥𝐲 𝐖𝐢𝐧 𝐑𝐚𝐭𝐞: ${toBold(rate)}% (${toBold(d.wins)}/${toBold(d.plays)})
+• 𝐃𝐚𝐢𝐥𝐲 𝐥𝐢𝐦𝐢𝐭: ${toBold(used)}/${toBold(limit)} • 𝐑𝐞𝐦𝐚𝐢𝐧𝐢𝐧𝐠: ${toBold(remaining)}
 
 • ${name}`;
 }

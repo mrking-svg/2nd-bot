@@ -34,8 +34,9 @@
 // Optional environment variables:
 //   PORT                     public port (default 8080)
 //   ALIYA_NO_PROXY=1         the bot owns the public port itself
-//   ALIYA_MAX_MEM_MB         Node heap cap (default 60% of the real memory limit)
-//   ALIYA_RSS_LIMIT_MB       bot restarts itself above this RSS (default 85%)
+//   ALIYA_MEM_LIMIT_MB       real container memory in MB (auto-detected from cgroup/Render/Railway)
+//   ALIYA_MAX_MEM_MB         Node heap cap (auto: 384MB on <4GB hosts, else 60% of the limit)
+//   ALIYA_RSS_LIMIT_MB       bot restarts itself above this RSS (auto: 600MB on <4GB hosts, else 85%)
 //   ALIYA_OFFLINE_DELAYS_S   retry delays when the single account is unavailable (default 1800,3600,7200,21600)
 //   ALIYA_HEARTBEAT_TIMEOUT_MS  freeze limit (default 120000)
 //   ALIYA_SELF_URL           public URL used for the keep-awake ping (auto-detected on Render/Railway/Replit)
@@ -145,6 +146,19 @@ function formatUptime(sec) {
 	return `${d}d ${h}h ${m}m ${s}s`;
 }
 
+// RSS of a child process without extra packages (Linux /proc). Returns 0 when
+// unavailable, so STATUS still prints on Windows / old kernels.
+function processRssMB(pid) {
+	if (!pid) return 0;
+	try {
+		const status = fs.readFileSync(`/proc/${pid}/status`, "utf8");
+		const hit = status.match(/VmRSS:\s*(\d+)\s*kB/);
+		if (hit) return Math.round(Number(hit[1]) / 1024);
+	}
+	catch (e) { /* process already gone */ }
+	return 0;
+}
+
 function fileOk(rel) {
 	try { return fs.statSync(path.join(ROOT, rel)).isFile(); }
 	catch (e) { return false; }
@@ -167,23 +181,62 @@ function getFreePort() {
 	});
 }
 
+// Real usable memory, in MB. Cloud hosts (Render, Railway, Fly, Docker) report the
+// host's RAM through os.totalmem(), so we always prefer the cgroup / explicit
+// limit. This is what makes the bot auto-configure itself on every deployment.
 function detectMemLimitMB() {
 	let limit = os.totalmem();
+	let known = false;
+
+	// Explicit values win and are in MB: ALIYA_MEM_LIMIT_MB / MEMORY_LIMIT / MEM_LIMIT_MB.
+	for (const name of ["ALIYA_MEM_LIMIT_MB", "MEMORY_LIMIT", "MEM_LIMIT_MB"]) {
+		const mb = Number(process.env[name]);
+		if (Number.isFinite(mb) && mb > 0 && mb * 1048576 < limit) {
+			limit = mb * 1048576;
+			known = true;
+		}
+	}
+
+	// cgroup v2 then v1. "max" means unlimited, so it is ignored.
 	for (const file of ["/sys/fs/cgroup/memory.max", "/sys/fs/cgroup/memory/memory.limit_in_bytes"]) {
 		try {
-			const value = Number(fs.readFileSync(file, "utf8").trim());
-			if (Number.isFinite(value) && value > 0 && value < limit) limit = value;
+			const raw = fs.readFileSync(file, "utf8").trim();
+			const value = Number(raw);
+			if (raw !== "max" && Number.isFinite(value) && value > 0 && value < limit) {
+				limit = value;
+				known = true;
+			}
 		}
 		catch (e) { /* not a container */ }
 	}
+
+	// Some PaaS sandboxes hide cgroup and return the host's huge RAM. Assume the
+	// smallest common plan instead of a multi-GB heap; ALIYA_MEM_LIMIT_MB overrides.
+	const cloud = process.env.RENDER || process.env.RAILWAY_ENVIRONMENT || process.env.RAILWAY_SERVICE_ID;
+	if (!known && cloud && limit > 1024 * 1048576) {
+		limit = 512 * 1048576;
+		known = true;
+	}
+
 	return Math.floor(limit / 1048576);
 }
 
 const MEM_LIMIT_MB = detectMemLimitMB();
-// Heap cap = 60% of the real memory limit: Node runs GC harder instead of being OOM-killed.
-const HEAP_MB = Number(process.env.ALIYA_MAX_MEM_MB) || Math.min(4096, Math.max(192, Math.floor(MEM_LIMIT_MB * 0.6)));
+// Small containers (Render free, Railway trial, phones) must never get a 2GB V8
+// heap: Node would happily grow into the host limit and the kernel OOM-kills the
+// whole process before GC runs. Below 4GB we use a small fixed heap and a lower
+// self-restart line, so the bot recycles itself instead of dying.
+const LOW_MEMORY = MEM_LIMIT_MB > 0 && MEM_LIMIT_MB < 4096;
+const DEFAULT_HEAP_MB = LOW_MEMORY
+	? Math.min(384, Math.max(160, Math.floor(MEM_LIMIT_MB * 0.5)))
+	: Math.min(4096, Math.max(192, Math.floor(MEM_LIMIT_MB * 0.6)));
+const DEFAULT_RSS_MB = LOW_MEMORY
+	? Math.min(600, Math.max(300, Math.floor(MEM_LIMIT_MB * 0.8)))
+	: Math.min(6144, Math.max(256, Math.floor(MEM_LIMIT_MB * 0.85)));
+// Heap cap: Node runs GC harder instead of being OOM-killed.
+const HEAP_MB = envMs("ALIYA_MAX_MEM_MB", DEFAULT_HEAP_MB);
 // The bot restarts itself cleanly above this RSS (see Aliya.js memory guard).
-const RSS_LIMIT_MB = envMs("ALIYA_RSS_LIMIT_MB", Math.min(6144, Math.max(256, Math.floor(MEM_LIMIT_MB * 0.85))));
+const RSS_LIMIT_MB = envMs("ALIYA_RSS_LIMIT_MB", DEFAULT_RSS_MB);
 
 // Single account state file.
 function accountSnapshot() {
@@ -686,7 +739,10 @@ setInterval(() => {
 
 // A status line in the logs every 10 minutes.
 setInterval(() => {
-	log("STATUS", `${stateName()} | engine ${MAIN_FILE} | account.txt | launches ${launchCount} | state reloads ${stateReloads} | up ${formatUptime(process.uptime())} | ${Math.round(process.memoryUsage().rss / 1048576)}MB`);
+	const supervisorMB = Math.round(process.memoryUsage().rss / 1048576);
+	const botMB = processRssMB(child && child.pid);
+	const botPart = botMB ? ` | bot ${botMB}/${RSS_LIMIT_MB}MB` : "";
+	log("STATUS", `${stateName()} | engine ${MAIN_FILE} | account.txt | launches ${launchCount} | state reloads ${stateReloads} | up ${formatUptime(process.uptime())} | sup ${supervisorMB}MB${botPart}`);
 }, 10 * 60 * 1000);
 
 // Keep-awake ping for free hosts that sleep without incoming traffic (Render free, Replit).
@@ -749,7 +805,7 @@ process.stderr.on("error", () => { /* same */ });
 // ───────────────────────────── go! ───────────────────────────── //
 
 (async () => {
-	log("ENV", `Node ${process.version} | ${process.platform}/${process.arch} | memory limit ${MEM_LIMIT_MB}MB`);
+	log("ENV", `Node ${process.version} | ${process.platform}/${process.arch} | memory limit ${MEM_LIMIT_MB}MB | ${LOW_MEMORY ? "low-memory profile" : "standard profile"} | heap ${HEAP_MB}MB | restart at ${RSS_LIMIT_MB}MB`);
 	if (process.env.VERCEL === "1" && process.env.ALIYA_SERVERLESS_BOT !== "1") {
 		log("SERVERLESS", "Vercel uses api/status.js for the status page. A Messenger bot cannot stay online on a serverless function; deploy the bot on Render/Railway/Replit/VPS.");
 		return; // never spawn a long-running child inside a serverless invocation
