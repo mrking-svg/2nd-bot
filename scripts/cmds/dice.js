@@ -86,8 +86,9 @@ module.exports = {
 			// Stats-only mode
 			if (/^(stats|info|record|history)$/i.test(args[0] || "")) {
 				const targetData = String(targetID) === String(senderID) ? userData : await usersData.get(targetID);
-				const targetQuota = global.utils.playQuotaStatus(targetData.diceLimit);
-				return message.reply({ body: statsMessage(targetName, targetData.diceStats, targetQuota) });
+				const targetDice = diceState(targetData);
+				const targetQuota = global.utils.playQuotaStatus(targetDice.limit);
+				return message.reply({ body: statsMessage(targetName, targetDice.stats, targetQuota) });
 			}
 
 			const betInput = findBetInput(args);
@@ -110,7 +111,7 @@ module.exports = {
 			if (betAmount > money)
 				return message.reply({ body: `❌ | 𝐁𝐚𝐛𝐲, 𝐲𝐨𝐮 𝐨𝐧𝐥𝐲 𝐡𝐚𝐯𝐞 $${formatNumber(money)}!` });
 
-			const quota = global.utils.playQuotaStatus(userData.diceLimit);
+			const quota = global.utils.playQuotaStatus(diceState(userData).limit);
 			if (!quota.allowed) {
 				const wait = global.utils.formatDuration(Math.ceil((quota.resetAt - Date.now()) / 1000));
 				return message.reply({ body: `>🎲 ( 𝐋𝐢𝐦𝐢𝐭 𝐑𝐞𝐚𝐜𝐡𝐞𝐝 )\n━━━━━━━━━━━━━━━━━━\n🚫 | 𝐁𝐚𝐛𝐲, 𝐲𝐨𝐮 𝐡𝐚𝐯𝐞 𝐟𝐢𝐧𝐢𝐬𝐡𝐞𝐝 𝐲𝐨𝐮𝐫 𝟒𝟎 𝐫𝐨𝐥𝐥𝐬!\n⏳ | 𝐂𝐨𝐦𝐞 𝐛𝐚𝐜𝐤 𝐚𝐟𝐭𝐞𝐫 ${wait}.` });
@@ -122,15 +123,19 @@ module.exports = {
 			const balanceChange = isWin ? betAmount * (PAYOUT - 1) : -betAmount;
 			const combo = isWin ? (sum <= 8 ? "mini" : sum <= 10 ? "medium" : "rare") : null;
 
-			const targetData = String(targetID) === String(senderID) ? userData : await usersData.get(targetID);
-			const stats = updateStats(targetData.diceStats, isWin, isWin ? balanceChange : 0, betAmount, combo);
+			// Re-read right before writing and update only data.dice, so parallel
+			// daily-task saves are preserved on every storage backend.
+			const freshSender = await usersData.get(senderID);
+			const freshTarget = String(targetID) === String(senderID) ? freshSender : await usersData.get(targetID);
+			const stats = updateStats(diceState(freshTarget).stats, isWin, isWin ? balanceChange : 0, betAmount, combo);
 
+			await usersData.addMoney(senderID, balanceChange);
 			if (String(targetID) === String(senderID)) {
-				await usersData.set(senderID, { money: money + balanceChange, diceLimit: quota.nextQuota, diceStats: stats });
+				await usersData.set(senderID, withDiceData(freshSender, { limit: quota.nextQuota, stats }).dice, "data.dice");
 			}
 			else {
-				await usersData.set(senderID, { money: money + balanceChange, diceLimit: quota.nextQuota });
-				await usersData.set(targetID, { diceStats: stats });
+				await usersData.set(senderID, withDiceData(freshSender, { limit: quota.nextQuota }).dice, "data.dice");
+				await usersData.set(targetID, withDiceData(freshTarget, { stats }).dice, "data.dice");
 			}
 
 			const header = `>🎲\n`;
@@ -169,6 +174,23 @@ function resolveTargetID(event, senderID) {
 	const mentionID = Object.keys(mentions)[0];
 	const replyID = event && event.messageReply && event.messageReply.senderID;
 	return String(replyID || mentionID || senderID);
+}
+
+// data.dice is the portable store across MongoDB, SQLite and JSON. Legacy
+// top-level diceLimit/diceStats are used only as a one-time fallback.
+function diceState(userData) {
+	const data = userData && userData.data && typeof userData.data === "object" ? userData.data : {};
+	const dice = data.dice && typeof data.dice === "object" ? data.dice : {};
+	return {
+		limit: dice.limit !== undefined ? dice.limit : (userData && userData.diceLimit),
+		stats: dice.stats !== undefined ? dice.stats : (userData && userData.diceStats)
+	};
+}
+
+function withDiceData(userData, patch) {
+	const data = userData && userData.data && typeof userData.data === "object" ? userData.data : {};
+	const dice = data.dice && typeof data.dice === "object" ? data.dice : {};
+	return { ...data, dice: { ...dice, ...patch } };
 }
 
 function findBetInput(args) {

@@ -31,7 +31,11 @@ const userModel = new Schema({
 	}
 }, {
 	timestamps: true,
-	minimize: false
+	minimize: false,
+	// Commands add their own top-level keys (inventory, game state, etc.).
+	// Without this Mongoose silently drops them from $set on every save, which
+	// made slot/dice quota and other progress appear stuck.
+	strict: false
 });
 
 module.exports = mongoose.model("users", userModel);

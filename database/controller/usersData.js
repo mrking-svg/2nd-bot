@@ -54,6 +54,25 @@ module.exports = async function (databaseType, userModel, api, fakeGraphql) {
 	}
 	global.db.allUserData = Users;
 
+	// SQLite has a fixed set of columns, so a custom top-level key written by a
+	// command (inventory, game state, ...) would be silently dropped. Park those
+	// keys inside the JSON "data" column, which exists on every backend.
+	function forSqlite(model, update, oldData) {
+		const attrs = model && model.rawAttributes ? model.rawAttributes : {};
+		const known = {};
+		const extra = {};
+		for (const key of Object.keys(update || {})) {
+			if (attrs[key]) known[key] = update[key];
+			else extra[key] = update[key];
+		}
+		if (Object.keys(extra).length) {
+			const base = oldData && oldData.data && typeof oldData.data === "object" ? oldData.data : {};
+			const incoming = known.data && typeof known.data === "object" ? known.data : {};
+			known.data = { ...base, ...incoming, ...extra };
+		}
+		return known;
+	}
+
 	async function save(userID, userData, mode, path) {
 		try {
 			let index = _.findIndex(global.db.allUserData, { userID });
@@ -119,7 +138,7 @@ module.exports = async function (databaseType, userModel, api, fakeGraphql) {
 						case "sqlite": {
 							let dataCreated;
 							try {
-								dataCreated = await userModel.create(userData);
+								dataCreated = await userModel.create(databaseType === "sqlite" ? forSqlite(userModel, userData, null) : userData);
 							}
 							catch (err) {
 								// Duplicate key: user already exists in DB but not in cache.
@@ -199,7 +218,8 @@ module.exports = async function (databaseType, userModel, api, fakeGraphql) {
 						}
 						case "sqlite": {
 							const user = await userModel.findOne({ where: { userID } });
-							const dataUpdated = (await user.update(dataWillChange)).get({ plain: true });
+							if (!user) throw new CustomError({ name: "USER_NOT_FOUND", message: `Can't find user with userID: ${userID} in database` });
+							const dataUpdated = (await user.update(forSqlite(userModel, dataWillChange, oldUserData))).get({ plain: true });
 							global.db.allUserData[index] = dataUpdated;
 							return _.cloneDeep(dataUpdated);
 						}

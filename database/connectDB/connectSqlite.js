@@ -1,9 +1,17 @@
 module.exports = async function () {
 	const { Sequelize } = require("sequelize");
-	const path = __dirname + "/../data/data.sqlite";
+	const fs = require("fs-extra");
+	const path = require("path");
+
+	// Sequelize's sqlite dialect reads "storage", not "host". Using the wrong
+	// key silently falls back to an in-memory database, so every restart wiped
+	// user money, task progress and game stats.
+	const storage = path.join(__dirname, "..", "data", "data.sqlite");
+	fs.ensureDirSync(path.dirname(storage));
+
 	const sequelize = new Sequelize({
 		dialect: "sqlite",
-		host: path,
+		storage,
 		logging: false
 	});
 

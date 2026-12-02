@@ -24,8 +24,9 @@ module.exports = {
     // Stats-only mode
     if (/^(stats|info|record|history)$/i.test(args[0] || "")) {
       const targetData = String(targetID) === String(senderID) ? userData : await usersData.get(targetID);
-      const targetQuota = global.utils.playQuotaStatus(targetData.slotLimit);
-      return message.reply({ body: statsMessage(targetName, targetData.slotStats, targetQuota) });
+      const targetSlot = slotState(targetData);
+      const targetQuota = global.utils.playQuotaStatus(targetSlot.limit);
+      return message.reply({ body: statsMessage(targetName, targetSlot.stats, targetQuota) });
     }
 
     // 1. Economy Parsing
@@ -41,7 +42,7 @@ module.exports = {
     if (betAmount > money) return message.reply({ body: `❌ | 𝐁𝐚𝐛𝐲, 𝐲𝐨𝐮 𝐨𝐧𝐥𝐲 𝐡𝐚𝐯𝐞 $${formatNumber(money)}!` });
 
     // 3. Per-user quota: 40 spins, refreshed 5 hours after the first spin of the window.
-    const quota = global.utils.playQuotaStatus(userData.slotLimit);
+    const quota = global.utils.playQuotaStatus(slotState(userData).limit);
     if (!quota.allowed) {
       const wait = global.utils.formatDuration(Math.ceil((quota.resetAt - Date.now()) / 1000));
       return message.reply({ body: ">🎀 ( 𝐋𝐢𝐦𝐢𝐭 𝐑𝐞𝐚𝐜𝐡𝐞𝐝 )\n━━━━━━━━━━━━━━━━━━\n🚫 | 𝐁𝐚𝐛𝐲, 𝐲𝐨𝐮 𝐡𝐚𝐯𝐞 𝐟𝐢𝐧𝐢𝐬𝐡𝐞𝐝 𝐲𝐨𝐮𝐫 𝟒𝟎 𝐬𝐩𝐢𝐧𝐬!\n⏳ | 𝐂𝐨𝐦𝐞 𝐛𝐚𝐜𝐤 𝐚𝐟𝐭𝐞𝐫 " + wait + "." });
@@ -80,20 +81,20 @@ module.exports = {
     const won = gameResult !== "loss";
     const balanceChange = won ? betAmount * (multiplier - 1) : -betAmount;
 
-    // 6. Update balance and per-user stats for the tracked target
-    const targetData = String(targetID) === String(senderID) ? userData : await usersData.get(targetID);
-    const stats = updateStats(targetData.slotStats, won, won ? balanceChange : 0, betAmount, jackpot);
+    // 6. Update balance and per-user stats for the tracked target.
+    // Re-read right before writing and write only the "data.slot" path so a
+    // concurrent daily-task save can never be overwritten by stale user data.
+    const freshSender = await usersData.get(senderID);
+    const freshTarget = String(targetID) === String(senderID) ? freshSender : await usersData.get(targetID);
+    const stats = updateStats(slotState(freshTarget).stats, won, won ? balanceChange : 0, betAmount, jackpot);
 
+    await usersData.addMoney(senderID, balanceChange);
     if (String(targetID) === String(senderID)) {
-      await usersData.set(senderID, {
-        money: money + balanceChange,
-        slotLimit: quota.nextQuota,
-        slotStats: stats
-      });
+      await usersData.set(senderID, withSlotData(freshSender, { limit: quota.nextQuota, stats }).slot, "data.slot");
     }
     else {
-      await usersData.set(senderID, { money: money + balanceChange, slotLimit: quota.nextQuota });
-      await usersData.set(targetID, { slotStats: stats });
+      await usersData.set(senderID, withSlotData(freshSender, { limit: quota.nextQuota }).slot, "data.slot");
+      await usersData.set(targetID, withSlotData(freshTarget, { stats }).slot, "data.slot");
     }
 
     const used = quota.nextQuota.count;
@@ -123,6 +124,23 @@ function resolveTargetID(event, senderID) {
   const mentionID = Object.keys(mentions)[0];
   const replyID = event && event.messageReply && event.messageReply.senderID;
   return String(replyID || mentionID || senderID);
+}
+
+// data.slot is the portable store. Legacy top-level slotLimit/slotStats are
+// still read once so users who already played keep their stats.
+function slotState(userData) {
+  const data = userData && userData.data && typeof userData.data === "object" ? userData.data : {};
+  const slot = data.slot && typeof data.slot === "object" ? data.slot : {};
+  return {
+    limit: slot.limit !== undefined ? slot.limit : (userData && userData.slotLimit),
+    stats: slot.stats !== undefined ? slot.stats : (userData && userData.slotStats)
+  };
+}
+
+function withSlotData(userData, patch) {
+  const data = userData && userData.data && typeof userData.data === "object" ? userData.data : {};
+  const slot = data.slot && typeof data.slot === "object" ? data.slot : {};
+  return { ...data, slot: { ...slot, ...patch } };
 }
 
 function findBetInput(args) {
