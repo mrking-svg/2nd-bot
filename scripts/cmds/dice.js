@@ -41,11 +41,11 @@ module.exports = {
 	config: {
 		name: "dice",
 		aliases: ["roll"],
-		version: "1.2.0",
+		version: "1.3.0",
 		author: "0xMr_King x ┃ Tanin Islam",
 		countDown: 8,
 		role: 0,
-		shortDescription: { en: "Roll the dice and test your luck, with win/loss stats" },
+		shortDescription: { en: "Roll the dice with daily win rate and win/loss stats" },
 		category: "Game",
 		guide: {
 			en: "{pn} <amount>   (1K - 20M, supports k/m/b/t)\n{pn} stats — view your stats\n{pn} stats @user / reply — view another user's stats"
@@ -56,7 +56,7 @@ module.exports = {
 		const { senderID } = event;
 		if (usersData && typeof usersData.get === "function") global.dailyUsersData = usersData;
 		if (rolling.has(senderID))
-			return message.reply({ body: "⏳ | 𝐁𝐚𝐛𝐲, 𝐰𝐚𝐢𝐭 𝐟𝐨𝐫 𝐲𝐨𝐮𝐫 𝐥𝐚𝐬𝐭 𝐫𝐨𝐥𝐥!" });
+			return message.reply({ body: "• 𝐁𝐚𝐛𝐲, 𝐩𝐥𝐞𝐚𝐬𝐞 𝐃𝐨𝐧'𝐭 𝐬𝐩𝐚𝐦, 𝐰𝐚𝐢𝐭 𝐚𝐧𝐝 𝐭𝐫𝐲 𝐚𝐠𝐚𝐢𝐧 <🥹>" });
 
 		rolling.add(senderID);
 		try {
@@ -108,9 +108,10 @@ module.exports = {
 			const [d1, d2] = rollDicePair(isWin, WIN_SUM);
 			const sum = d1 + d2;
 			const balanceChange = isWin ? betAmount * (PAYOUT - 1) : -betAmount;
+			const combo = isWin ? (sum <= 8 ? "mini" : sum <= 10 ? "medium" : "rare") : null;
 
 			const targetData = String(targetID) === String(senderID) ? userData : await usersData.get(targetID);
-			const stats = updateStats(targetData.diceStats, isWin, isWin ? balanceChange : 0, isWin ? 0 : betAmount);
+			const stats = updateStats(targetData.diceStats, isWin, isWin ? balanceChange : 0, betAmount, combo);
 
 			if (String(targetID) === String(senderID)) {
 				await usersData.set(senderID, { money: money + balanceChange, diceLimit: quota.nextQuota, diceStats: stats });
@@ -121,7 +122,8 @@ module.exports = {
 			}
 
 			const header = `>🎲 (  ${name} )\n━━━━━━━━━━━━━━━━━━\n`;
-			const footer = `\n━━━━━━━━━━━━━━━━━━\n🎲 | 𝐑𝐨𝐥𝐥𝐬: ${quota.nextQuota.count}/𝟒𝟎\n${statsLine(targetName, stats)}\n• 𝐄𝐧𝐣𝐨𝐲 𝐛𝐛𝐲🐉 🍀`;
+			const dailyLine = `\n${winRateLine(stats)}`;
+			const footer = `${dailyLine}\n━━━━━━━━━━━━━━━━━━\n🎲 | 𝐑𝐨𝐥𝐥𝐬: ${quota.nextQuota.count}/𝟒𝟎\n${statsLine(targetName, stats)}\n• 𝐄𝐧𝐣𝐨𝐲 𝐛𝐛𝐲🐉 🍀`;
 			const diceLine = `🎲 | [ ${diceFace(d1)} | ${diceFace(d2)} ] = ${sum}\n`;
 
 			if (isWin) {
@@ -145,6 +147,11 @@ module.exports = {
 	}
 };
 
+function dayKey() {
+	// Asia/Dhaka is UTC+6 all year (no DST), so this is stable.
+	return new Date(Date.now() + 6 * 60 * 60 * 1000).toISOString().slice(0, 10);
+}
+
 function resolveTargetID(event, senderID) {
 	const mentions = event && event.mentions && typeof event.mentions === "object" ? event.mentions : {};
 	const mentionID = Object.keys(mentions)[0];
@@ -158,22 +165,79 @@ function findBetInput(args) {
 	return bet || args[0];
 }
 
-function updateStats(previous, won, wonAmount, lostAmount) {
+function freshDaily(previous) {
+	const day = dayKey();
+	const old = previous && previous.day === day ? previous : {};
+	return {
+		day,
+		wins: Number(old.wins) || 0,
+		losses: Number(old.losses) || 0,
+		won: Number(old.won) || 0,
+		lost: Number(old.lost) || 0,
+		plays: Number(old.plays) || 0
+	};
+}
+
+function updateStats(previous, won, wonAmount, betAmount, combo) {
 	const stats = {
 		wins: Number(previous && previous.wins) || 0,
 		losses: Number(previous && previous.losses) || 0,
 		totalWon: Number(previous && previous.totalWon) || 0,
-		totalLost: Number(previous && previous.totalLost) || 0
+		totalLost: Number(previous && previous.totalLost) || 0,
+		mini: Number(previous && previous.mini) || 0,
+		medium: Number(previous && previous.medium) || 0,
+		rare: Number(previous && previous.rare) || 0,
+		daily: freshDaily(previous && previous.daily)
 	};
+
+	stats.daily.plays += 1;
+
 	if (won) {
 		stats.wins += 1;
 		stats.totalWon += wonAmount;
+		stats.daily.wins += 1;
+		stats.daily.won += wonAmount;
+		if (combo && stats[combo] !== undefined) stats[combo] += 1;
 	}
 	else {
 		stats.losses += 1;
-		stats.totalLost += lostAmount;
+		stats.totalLost += betAmount;
+		stats.daily.losses += 1;
+		stats.daily.lost += betAmount;
 	}
 	return stats;
+}
+
+function readDaily(stats) {
+	const day = dayKey();
+	const d = stats && stats.daily;
+	if (!d || d.day !== day) return { day, wins: 0, losses: 0, won: 0, lost: 0, plays: 0 };
+	return {
+		day,
+		wins: Number(d.wins) || 0,
+		losses: Number(d.losses) || 0,
+		won: Number(d.won) || 0,
+		lost: Number(d.lost) || 0,
+		plays: Number(d.plays) || 0
+	};
+}
+
+function winRateLine(stats) {
+	const d = readDaily(stats);
+	const rate = d.plays > 0 ? ((d.wins / d.plays) * 100).toFixed(1) : "0.0";
+	return `🎯 | 𝐖𝐢𝐧 𝐑𝐚𝐭𝐞 𝐓𝐨𝐝𝐚𝐲: ${rate}% (${d.wins}/${d.plays})`;
+}
+
+function rankOf(stats) {
+	const s = stats || {};
+	const plays = (Number(s.wins) || 0) + (Number(s.losses) || 0);
+	if (plays >= 1000) return "Legend";
+	if (plays >= 500) return "Diamond";
+	if (plays >= 250) return "Platinum";
+	if (plays >= 100) return "Gold";
+	if (plays >= 50) return "Silver";
+	if (plays >= 10) return "Bronze";
+	return "Rookie";
 }
 
 function statsLine(name, stats) {
@@ -183,5 +247,30 @@ function statsLine(name, stats) {
 
 function statsMessage(name, stats) {
 	const s = stats || {};
-	return `>🎲 ( 𝐃𝐢𝐜𝐞 𝐒𝐭𝐚𝐭𝐬 )\n━━━━━━━━━━━━━━━━━━\n👤 | 𝐔𝐬𝐞𝐫: ${name}\n🏆 | 𝐖𝐢𝐧𝐬: ${Number(s.wins) || 0}\n💀 | 𝐋𝐨𝐬𝐬𝐞𝐬: ${Number(s.losses) || 0}\n💰 | 𝐓𝐨𝐭𝐚𝐥 𝐖𝐨𝐧: $${formatNumber(Number(s.totalWon) || 0)}\n💸 | 𝐓𝐨𝐭𝐚𝐥 𝐋𝐨𝐬𝐭: $${formatNumber(Number(s.totalLost) || 0)}\n━━━━━━━━━━━━━━━━━━`;
+	const d = readDaily(s);
+	const wins = Number(s.wins) || 0;
+	const losses = Number(s.losses) || 0;
+	const total = wins + losses;
+	const profit = d.won - d.lost;
+	const rate = d.plays > 0 ? ((d.wins / d.plays) * 100).toFixed(1) : "0.0";
+
+	return `# 𝐃𝐈𝐂𝐄 𝐑𝐀𝐍𝐊 𝐈𝐍𝐅𝐎
+• 𝐑𝐚𝐧𝐤: ${rankOf(s)}
+• 𝐖𝐢𝐧𝐬: ${wins}
+• 𝐋𝐨𝐬𝐭: ${losses}
+• 𝐓𝐨𝐭𝐚𝐥 𝐏𝐥𝐚𝐲: ${total}
+
+# 𝐉𝐀𝐂𝐊𝐏𝐎𝐓 𝐈𝐍𝐅𝐎
+• 𝐌𝐢𝐧𝐢: ${Number(s.mini) || 0}
+• 𝐌𝐞𝐝𝐢𝐮𝐦: ${Number(s.medium) || 0}
+• 𝐑𝐚𝐫𝐞: ${Number(s.rare) || 0}
+
+# 𝐃𝐈𝐂𝐄 𝐃𝐀𝐈𝐋𝐘 𝐈𝐍𝐅𝐎
+• 𝐃𝐚𝐢𝐥𝐲 𝐖𝐢𝐧: ${d.wins}
+• 𝐃𝐚𝐢𝐥𝐲 𝐥𝐨𝐬𝐭: ${d.losses}
+• 𝐃𝐚𝐢𝐥𝐲 𝐏𝐫𝐨𝐟𝐢𝐭: ${profit >= 0 ? "+" : "-"}$${formatNumber(Math.abs(profit))}
+• 𝐃𝐚𝐢𝐥𝐲 𝐖𝐢𝐧 𝐑𝐚𝐭𝐞: ${rate}% (${d.wins}/${d.plays})
+• 𝐃𝐚𝐢𝐥𝐲 𝐥𝐢𝐦𝐢𝐭: ${d.plays}/20
+
+• ${name}`;
 }
