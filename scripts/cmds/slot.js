@@ -48,7 +48,7 @@ module.exports = {
       return message.reply({ body: ">🎀 ( 𝐋𝐢𝐦𝐢𝐭 𝐑𝐞𝐚𝐜𝐡𝐞𝐝 )\n━━━━━━━━━━━━━━━━━━\n🚫 | 𝐁𝐚𝐛𝐲, 𝐲𝐨𝐮 𝐡𝐚𝐯𝐞 𝐟𝐢𝐧𝐢𝐬𝐡𝐞𝐝 𝐲𝐨𝐮𝐫 𝟒𝟎 𝐬𝐩𝐢𝐧𝐬!\n⏳ | 𝐂𝐨𝐦𝐞 𝐛𝐚𝐜𝐤 𝐚𝐟𝐭𝐞𝐫 " + wait + "." });
     }
 
-    // 4. Advanced Slot Logic (Win 23%, Loss 77%)
+    // 4. Advanced Slot Logic (Win 45%, Loss 55%)
     const rng = Math.random();
     const slots = ["🍒", "💎", "⭐", "💰", "🍀"];
     let s1, s2, s3;
@@ -62,7 +62,7 @@ module.exports = {
       s1 = s2 = s3 = "👑";
       multiplier = 5;
     }
-    else if (rng < 0.23) {
+    else if (rng < 0.45) {
       gameResult = "small_jackpot";
       jackpot = "mini";
       const winSymbol = slots[Math.floor(Math.random() * slots.length)];

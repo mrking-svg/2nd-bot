@@ -73,7 +73,7 @@ module.exports = {
 		try {
 			const MIN_BET = 1e3;
 			const MAX_BET = 2e7;
-			const WIN_RATE = 0.4;
+			const WIN_RATE = 0.45;
 			const PAYOUT = 2;
 			const WIN_SUM = 8;
 
