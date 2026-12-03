@@ -757,7 +757,7 @@ const RESTRICTED_RETRY_DELAYS_MS = [30, 60, 120, 240, 480].map(min => min * 60 *
 // A rejected (dead) cookie will not come back by retrying. After a few
 // spaced attempts, stop knocking on Facebook and simply wait for a new state.
 let stateRejectedAttempts = 0;
-const MAX_STATE_REJECTED_ATTEMPTS = 4;
+const MAX_STATE_REJECTED_ATTEMPTS = 2;
 function scheduleLoginRetry(reason, delayMs = 120000) {
 	if (loginRetryTimer) return;
 	global.__aliyaStartBusy = false;
@@ -825,6 +825,13 @@ function scheduleRestrictedRetry(reason) {
 }
 
 async function startBot(loginWithEmail) {
+	// A live listener already owns the session. Re-logging in on top of it is
+	// the fastest way to make Facebook invalidate the cookies, so only the
+	// listener retry loop may reconnect while the bot is healthy.
+	if (!loginWithEmail && global.GoatBot && global.GoatBot.Listening && global.statusAccountBot === "good") {
+		log.warn("LOGIN FACEBOOK", "A live listener already owns this session; skipping a duplicate login.");
+		return;
+	}
 	// Never build a second login on top of a live one. A duplicate session is
 	// what turns a fresh account into a checkpoint/suspension on the spot.
 	if (global.__aliyaStartBusy) {
@@ -1015,7 +1022,7 @@ async function startBot(loginWithEmail) {
 					return;
 				}
 				log.err("LOGIN FACEBOOK", "Saved FB state is rejected by Facebook. Waiting for a fresh state, the bot stays online and retries.");
-				return scheduleLoginRetry("state rejected", 180000);
+				return scheduleLoginRetry("state rejected", 600000);
 			}
 
 			global.GoatBot.fcaApi = api;
