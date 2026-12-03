@@ -254,7 +254,15 @@ function filterKeysAppState(appState) {
 	// Keep only real session cookies. Sakura uses this exact allowlist; the
 	// extra dbln/wd/vpd/ps_l/ps_n entries in a pasted state are stale browser
 	// cookies with flattened domain/path and can invalidate a fresh login.
-	return appState.filter(item => item && item.key && ["c_user", "xs", "datr", "fr", "sb", "i_user"].includes(item.key));
+	// Deduplicate by key: the jar holds one fr for facebook.com and one for
+	// messenger.com, and writing both makes the saved state ambiguous.
+	const allowed = ["c_user", "xs", "datr", "fr", "sb", "i_user"];
+	const seen = new Set();
+	return appState.filter(item => {
+		if (!item || !item.key || !allowed.includes(item.key) || seen.has(item.key)) return false;
+		seen.add(item.key);
+		return true;
+	});
 }
 
 global.responseUptimeCurrent = responseUptimeSuccess;
@@ -782,6 +790,11 @@ function scheduleRestrictedRetry(reason) {
 	}
 	global.__aliyaStartBusy = false;
 	global.statusAccountBot = 'can\'t login';
+	// Show the dashboard as offline for the whole wait, not only after the
+	// last attempt: the listener is gone until a retry succeeds.
+	if (process.send) {
+		try { process.send({ type: "ALL_ACCOUNTS_FAILED", reason }); } catch (_e) { /* supervisor gone */ }
+	}
 	restrictedRetryAttempt++;
 	const index = restrictedRetryAttempt - 1;
 	if (index >= RESTRICTED_RETRY_DELAYS_MS.length) {
@@ -992,6 +1005,9 @@ async function startBot(loginWithEmail) {
 					catch (_e) { /* recovery is best effort */ }
 				}
 				stateRejectedAttempts++;
+				if (process.send) {
+					try { process.send({ type: "ALL_ACCOUNTS_FAILED", reason: "state rejected" }); } catch (_e) { /* supervisor gone */ }
+				}
 				if (stateRejectedAttempts >= MAX_STATE_REJECTED_ATTEMPTS) {
 					global.__aliyaStartBusy = false;
 					global.statusAccountBot = "can't login";
@@ -1307,12 +1323,12 @@ async function startBot(loginWithEmail) {
 			}
 			// Reconnect with backoff. Hammering the MQTT endpoint every 15s keeps
 			// Facebook's rate limiter hot and the bot never recovers.
-			function scheduleListenerRetry(reason, hard = false) {
+			function scheduleListenerRetry(reason, hard = false, baseMs = null) {
 				if (global.__aliyaListenerRetryTimer) return;
 				// A CONNACK "Server unavailable" / "Connection refused" is
 				// Facebook refusing the session. Retrying it every few seconds
 				// turns a temporary refusal into a real account block.
-				const base = hard ? 120000 : 60000; // 2 min / 1 min
+				const base = baseMs || (hard ? 120000 : 60000); // 2 min / 1 min
 				const cap = hard ? 900000 : 900000; // 15 min max, never hammer
 				const delay = Math.min(base * Math.pow(2, listenerRetryAttempt), cap);
 				listenerRetryAttempt++;
@@ -1372,10 +1388,13 @@ async function startBot(loginWithEmail) {
 					// A hard Facebook block must stop the reconnect loop for a
 					// while, but it must not kill the bot process.
 					if (isFacebookBlocked(error)) {
-						log.err("LOGIN FACEBOOK", "Facebook temporarily blocked the listener. Keeping the bot online and retrying with backoff.");
+						log.err("LOGIN FACEBOOK", "Facebook temporarily blocked the listener. Keeping the bot online and retrying the same session in 15 min.");
 						global.statusAccountBot = 'can\'t login';
+						// Suppress outgoing messages during the wait as well: 1357001
+						// usually means "blocked from sending", not "session dead".
+						global.__aliyaSendBlockedUntil = Math.max(Number(global.__aliyaSendBlockedUntil || 0), Date.now() + 15 * 60 * 1000);
 						cancelListenerRetry();
-						return scheduleRestrictedRetry("facebook blocked login (listener)");
+						return scheduleListenerRetry("facebook-blocked", true, 15 * 60 * 1000);
 					}
 					// Checkpoint/suspension means the session is dead, but the
 					// process stays alive so a fresh state can recover it.

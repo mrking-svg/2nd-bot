@@ -1026,10 +1026,14 @@ function parseAndCheckLogin(ctx, http, retryCount) {
                 }
             }
             if (res.error === 1357001) {
-                // A handled send error used to leave the process "online" but
-                // unable to send anything. Tell the supervisor to stop before
-                // Facebook extends the restriction.
-                try { process.emit('aliyaFacebookBlocked', 'api call'); } catch (e) { /* no listener */ }
+                // 1357001 means Facebook temporarily blocked this session from
+                // sending. Keep the listener alive and let the send gate pause
+                // outgoing messages instead of killing the whole bot.
+                try {
+                    const method = data.request && data.request.method ? data.request.method : "request";
+                    const pathname = data.request && data.request.uri && data.request.uri.pathname ? data.request.uri.pathname : "unknown";
+                    process.emit('aliyaFacebookBlocked', method + ' ' + pathname);
+                } catch (e) { /* no listener */ }
                 throw new Error('Facebook blocked login');
             }
             return res;

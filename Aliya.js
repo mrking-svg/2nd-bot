@@ -18,16 +18,16 @@ const send = msg => { if (process.send) { try { process.send(msg); } catch (e) {
 // A single broken command must NOT take the whole bot down.
 const crashTimes = [];
 process.on("aliyaFacebookBlocked", where => {
-	console.error("[ALIYA] Facebook returned a temporary block during " + where + ". Pausing the listener and reconnecting with backoff.");
-	// A send block means the live socket is no longer trustworthy. Do NOT
-	// keep the bot "online" while every reply fails silently: stop the
-	// listener and let the login layer reconnect the SAME cookies after a
-	// hard backoff. No account rotation, no full relogin.
-	try {
-		global.statusAccountBot = "can't login";
-		if (typeof global.__aliyaRestartListener === "function")
-			global.__aliyaRestartListener("facebook-send-blocked", true);
-	} catch (e) { /* the process stays alive */ }
+	// 1357001 is Facebook's "temporarily blocked from sending". The MQTT
+	// listener is usually still healthy, so killing it only made the bot
+	// look offline for 30 minutes. Keep receiving and pause outgoing
+	// messages instead; the gate lives in bot/handler/typingSend.js.
+	const pauseMs = 15 * 60 * 1000;
+	const until = Date.now() + pauseMs;
+	if (!global.__aliyaSendBlockedUntil || global.__aliyaSendBlockedUntil < until)
+		global.__aliyaSendBlockedUntil = until;
+	console.error(`[ALIYA] Facebook temporarily blocked sending (${where}). Keeping the listener online; outgoing messages paused for ${Math.round(pauseMs / 60000)} min.`);
+	try { global.statusAccountBot = "can't send"; } catch (e) { /* ignore */ }
 });
 process.on("unhandledRejection", error => {
 	const text = String((error && (error.message || error.error)) || error || "");
