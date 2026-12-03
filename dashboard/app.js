@@ -277,7 +277,29 @@ async function startDashboard(api) {
                                 message: getText("app", "notFoundFbstate")
                         });
 
-                fs.writeFileSync(ACCOUNT_FILE, fbstate);
+                // A malformed paste used to be written as-is and the process
+                // restarted on it, so one bad copy kept the bot offline until
+                // someone fixed account.txt by hand. Validate before writing.
+                let parsed;
+                try {
+                        parsed = JSON.parse(typeof fbstate === "string" ? fbstate : JSON.stringify(fbstate));
+                }
+                catch (_e) {
+                        return res.send({
+                                status: "error",
+                                message: "Invalid JSON. Paste the full Facebook cookie array (it must start with [ and end with ])."
+                        });
+                }
+                const cookieState = Array.isArray(parsed) ? parsed.filter(item => item && item.key && item.value !== undefined) : [];
+                const hasCookie = key => cookieState.some(item => item.key === key && String(item.value).trim());
+                if (!hasCookie("c_user") || !hasCookie("xs")) {
+                        return res.send({
+                                status: "error",
+                                message: "The cookie state must contain c_user and xs. Copy it again from the browser extension."
+                        });
+                }
+
+                fs.writeFileSync(ACCOUNT_FILE, JSON.stringify(cookieState, null, 2));
                 res.send({
                         status: "success",
                         message: getText("app", "changedFbstateSuccess")

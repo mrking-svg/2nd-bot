@@ -24,7 +24,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 module.exports.config = {
 	name: "baby",
-	aliases: ["bby", "bbu", "jan", "janu", "wifey", "bot", "aliya"],
+	aliases: ["bby", "bbu", "jan", "janu", "wifey", "aliya"],
 	version: "28.0",
 	author: "Roni",
 	countDown: 0,

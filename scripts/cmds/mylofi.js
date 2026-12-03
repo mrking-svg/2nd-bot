@@ -38,7 +38,7 @@ function pickUniqueFileId(threadID, candidates) {
 module.exports = {
   config: {
     name: "mylofi",
-    aliases: ["lofi"],
+    aliases: [],
     version: "4.2.0",
     author: "0xMr_King x Tanin Islam",
     role: 0,

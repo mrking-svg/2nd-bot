@@ -561,6 +561,9 @@ function handleChildMessage(m) {
 			break;
 		case "ALL_ACCOUNTS_FAILED":
 			lastOfflineReason = typeof m.reason === "string" ? m.reason.slice(0, 200) : "single account unavailable";
+			// The child stays alive while it waits for a new state, but it has no
+			// session, so the public page must not keep saying "online".
+			ready = false;
 			if (!offline) offline = { since: Date.now(), attempt: -1, snapshot: accountSnapshot() };
 			break;
 		case "ACCOUNT_SWITCH_REQUEST":

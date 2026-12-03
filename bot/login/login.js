@@ -45,6 +45,7 @@ function compareVersion(version1, version2) {
 
 const { writeFileSync, readFileSync, existsSync, watch } = require("fs-extra");
 const stateBackup = require("./stateBackup");
+const remoteState = require("./remoteState");
 const handlerWhenListenHasError = require("./handlerWhenListenHasError.js");
 const checkLiveCookie = require("./checkLiveCookie.js");
 
@@ -66,12 +67,12 @@ function errorTextOf(error) {
 // A temporary cookie/MQTT failure must never rotate the account. Only a real
 // Facebook checkpoint / suspension / disabled account is allowed to do that.
 function isSuspendedSession(error) {
-	return /checkpoint|suspended|disabled account|account.*disabled|blocked account|\/block\//i.test(errorTextOf(error));
+	return /checkpoint|suspended|disabled account|account.*disabled|blocked account|account.*locked|confirm your identity|login approval|unusual activity|\/block\//i.test(errorTextOf(error));
 }
 // "Facebook blocked login" means the session/account is already flagged. Any
 // further reconnects only dig the hole deeper, so we stop immediately.
 function isFacebookBlocked(error) {
-	return /blocked login|facebook blocked login|temporarily blocked|account.*blocked/i.test(errorTextOf(error));
+	return /blocked login|facebook blocked login|temporarily blocked|account.*blocked|too many (login )?attempts|rate limit/i.test(errorTextOf(error));
 }
 const { callbackListenTime, storage5Message } = global.GoatBot;
 const isDuplicateMessage = require("./messageDedupe.js").createMessageDedupe(storage5Message, { size: 50 });
@@ -314,6 +315,8 @@ function writeOwnAppState(state, why) {
 		writeFileSync(dirAccount, raw);
 		lastWrittenStateRaw = raw;
 		stateBackup.save(clean);
+		// Keep a durable copy for hosts whose disk is reset on deploy/restart.
+		Promise.resolve().then(() => remoteState.save(clean)).catch(() => { });
 		latestChangeContentAccount = fs.statSync(dirAccount).mtimeMs;
 		return true;
 	}
@@ -737,6 +740,12 @@ function stopListening(keyListen) {
 // still logged in; exiting here was the main reason the bot kept going offline.
 let loginRetryTimer = null;
 let loginRetryAttempt = 0;
+// A checkpoint / suspension / "blocked login" is Facebook telling the account
+// to stop. Retrying it every 30 minutes keeps the restriction alive, so each
+// restricted retry waits much longer and after the last one we stop logging in
+// until account.txt changes (the file watcher restarts the bot with a new state).
+let restrictedRetryAttempt = 0;
+const RESTRICTED_RETRY_DELAYS_MS = [30, 60, 120, 240, 480].map(min => min * 60 * 1000);
 // A rejected (dead) cookie will not come back by retrying. After a few
 // spaced attempts, stop knocking on Facebook and simply wait for a new state.
 let stateRejectedAttempts = 0;
@@ -757,6 +766,46 @@ function scheduleLoginRetry(reason, delayMs = 120000) {
 		startBot().catch(err => {
 			log.err("LOGIN FACEBOOK", "Login retry failed", err);
 			scheduleLoginRetry("retry failed", 300000);
+		});
+	}, delay);
+	if (typeof loginRetryTimer.unref === "function") loginRetryTimer.unref();
+}
+
+// Checkpoint / suspension / blocked login: back off for hours, then stop
+// logging in at all. The account.txt watcher restarts the bot as soon as the
+// owner pastes a fresh state, so nothing is lost by waiting.
+function scheduleRestrictedRetry(reason) {
+	// A restriction must win over any short retry that is already queued.
+	if (loginRetryTimer) {
+		clearTimeout(loginRetryTimer);
+		loginRetryTimer = null;
+	}
+	global.__aliyaStartBusy = false;
+	global.statusAccountBot = 'can\'t login';
+	restrictedRetryAttempt++;
+	const index = restrictedRetryAttempt - 1;
+	if (index >= RESTRICTED_RETRY_DELAYS_MS.length) {
+		log.err(
+			"LOGIN FACEBOOK",
+			`Facebook reported ${reason} ${restrictedRetryAttempt - 1} times. Automatic logins are paused so the restriction is not extended. ` +
+			"Paste a fresh account.txt state (or update ACCOUNT_TXT) to start again."
+		);
+		if (process.send) {
+			try { process.send({ type: "ALL_ACCOUNTS_FAILED", reason }); } catch (_e) { /* supervisor gone */ }
+		}
+		return;
+	}
+	const delay = RESTRICTED_RETRY_DELAYS_MS[index];
+	log.warn(
+		"LOGIN FACEBOOK",
+		`Facebook reported ${reason}. Waiting ${Math.round(delay / 60000)} min before the next login attempt ` +
+		`(${restrictedRetryAttempt}/${RESTRICTED_RETRY_DELAYS_MS.length}).`
+	);
+	loginRetryTimer = setTimeout(() => {
+		loginRetryTimer = null;
+		startBot().catch(err => {
+			log.err("LOGIN FACEBOOK", "Login retry failed", err);
+			scheduleRestrictedRetry(reason);
 		});
 	}, delay);
 	if (typeof loginRetryTimer.unref === "function") loginRetryTimer.unref();
@@ -887,11 +936,11 @@ async function startBot(loginWithEmail) {
 				// Only a real checkpoint/suspension is allowed to switch accounts.
 				if (isSuspendedSession(error)) {
 					log.err("LOGIN FACEBOOK", "Facebook reported a checkpoint/suspension. Keeping the process alive and retrying the same account.");
-					return scheduleLoginRetry("checkpoint/suspension", 300000);
+					return scheduleRestrictedRetry("checkpoint/suspension");
 				}
 				if (isFacebookBlocked(error)) {
 					log.err("LOGIN FACEBOOK", "Facebook temporarily blocked the login. Keeping the process alive and retrying later.");
-					return scheduleLoginRetry("facebook blocked", 300000);
+					return scheduleRestrictedRetry("facebook blocked login");
 				}
 				if (facebookAccount.email && facebookAccount.password) {
 					global.__aliyaStartBusy = false;
@@ -904,6 +953,22 @@ async function startBot(loginWithEmail) {
 				// Facebook and wait for a freshly pasted state.
 				if (!global.__aliyaLoginRecoveryTried) {
 					global.__aliyaLoginRecoveryTried = true;
+					try {
+						// The durable copy survives a deploy that resets account.txt to
+						// an older committed state. It is only used after the local
+						// state was rejected, and never for a different Facebook account.
+						const currentRaw = fs.readFileSync(dirAccount, "utf8");
+						if (await remoteState.recoverLocal(dirAccount, currentRaw)) {
+							latestChangeContentAccount = fs.statSync(dirAccount).mtimeMs;
+							global.__aliyaStartBusy = false;
+							log.warn("LOGIN FACEBOOK", "Restored the last session saved in MongoDB. Retrying in this process.");
+							return startBot().catch(err => {
+								log.err("LOGIN FACEBOOK", "Saved-session retry failed", err);
+								scheduleLoginRetry("saved session retry failed", 300000);
+							});
+						}
+					}
+					catch (_e) { /* the session store is best effort */ }
 					try {
 						const backup = require("./stateBackup");
 						const currentRaw = fs.readFileSync(dirAccount, "utf8");
@@ -942,8 +1007,16 @@ async function startBot(loginWithEmail) {
 			// A successful session clears the retry backoff for the next time
 			// Facebook temporarily rejects a reconnect.
 			loginRetryAttempt = 0;
+			restrictedRetryAttempt = 0;
 			stateRejectedAttempts = 0;
 			global.__aliyaLoginRecoveryTried = false;
+			// Save even when account.txt already held these cookies, so a fresh
+			// container always has a durable copy of the working session.
+			try {
+				const liveState = typeof api.getAppState === "function" ? api.getAppState() : null;
+				if (liveState && liveState.length) Promise.resolve().then(() => remoteState.save(liveState)).catch(() => { });
+			}
+			catch (_e) { /* the session store is best effort */ }
 			// Every outgoing message (text/image/video/audio/file) keeps the typing
 			// indicator on until Facebook confirms delivery.
 			require("../handler/typingSend.js").wrap(api);
@@ -1301,14 +1374,16 @@ async function startBot(loginWithEmail) {
 					if (isFacebookBlocked(error)) {
 						log.err("LOGIN FACEBOOK", "Facebook temporarily blocked the listener. Keeping the bot online and retrying with backoff.");
 						global.statusAccountBot = 'can\'t login';
-						return scheduleListenerRetry("facebook-blocked", true);
+						cancelListenerRetry();
+						return scheduleRestrictedRetry("facebook blocked login (listener)");
 					}
 					// Checkpoint/suspension means the session is dead, but the
 					// process stays alive so a fresh state can recover it.
 					if (isSuspendedSession(error)) {
 						log.err("LOGIN FACEBOOK", "Facebook account reported checkpoint/suspension. Keeping the process alive and retrying later.");
 						global.statusAccountBot = 'can\'t login';
-						return scheduleListenerRetry("checkpoint-suspended", true);
+						cancelListenerRetry();
+						return scheduleRestrictedRetry("checkpoint/suspension (listener)");
 					}
 					global.responseUptimeCurrent = responseUptimeError;
 					if (error != "Connection closed." && error != "Connection closed by user.") markMqttDown();
@@ -1320,7 +1395,7 @@ async function startBot(loginWithEmail) {
 						error.error == "Not logged in" ||
 						error.error == "Not logged in." ||
 						error.error == "Connection refused: Server unavailable" ||
-						/blocked login|server unavailable|temporar|timeout|timed out|ECONN|ETIMEDOUT|socket hang up| MQTT/i.test(listenErrorText);
+						/blocked login|server unavailable|connection closed|closed unexpectedly|temporar|timeout|timed out|ECONN|ETIMEDOUT|socket hang up| MQTT/i.test(listenErrorText);
 					if (isTransientListenError) {
 						const authLost = /not logged in/i.test(listenErrorText);
 						if (authLost)

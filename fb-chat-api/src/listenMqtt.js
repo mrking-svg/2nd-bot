@@ -168,10 +168,26 @@ function listenMqtt(defaultFuncs, api, ctx, globalCallback) {
   // Expose a real stop function so the bot replaces a listener instead of
   // stacking a second one on top of the old socket.
   ctx.stopListenMqtt = stopListening;
+  // A socket can die in two ways: with an 'error' event, or with a clean
+  // 'close' that never reports an error. With reconnectPeriod = 0 both leave
+  // the bot with no listener, and a close-only death used to leave the process
+  // looking online forever (it received nothing and never retried).
+  let failureReported = false;
+  function reportFailure(message) {
+    if (failureReported || reconnecting) return;
+    failureReported = true;
+    try {
+      if (typeof globalCallback === "function")
+        globalCallback({ type: "stop_listen", error: message }, null);
+    }
+    catch (e) { utils.error("listenMqtt callback", e); }
+  }
+
   mqttClient.on('error', function(err) {
     // Controlled reconnect: this socket is already being replaced.
     if (reconnecting) return;
     utils.warn("MQTT socket error: " + (err && (err.message || err.code) || err));
+    failureReported = true;
     try { stopListening(true); }
     catch (e) { utils.error("listenMqtt stopListening", e); }
     if (ctx.globalOptions.autoReconnect) {
@@ -269,8 +285,25 @@ function listenMqtt(defaultFuncs, api, ctx, globalCallback) {
       }
     }
   });
-  mqttClient.on('close', () => {});
-  mqttClient.on('disconnect', () => {});
+  mqttClient.on('close', () => {
+    // Controlled stop (stopListening/end) or already reported by 'error'.
+    if (reconnecting || failureReported) return;
+    // Clean server-side close with reconnectPeriod disabled: nothing would
+    // ever reopen this socket. Tell the bot so its own backoff reconnects the
+    // listener with the same cookies instead of leaving the bot silent.
+    utils.warn("MQTT socket closed without an error; requesting a listener reconnect.");
+    reportFailure("Connection closed unexpectedly");
+    try { stopListening(true); }
+    catch (e) { utils.error("listenMqtt stopListening", e); }
+  });
+  mqttClient.on('disconnect', () => {
+    // Broker-sent DISCONNECT is also a silent stop: same recovery as 'close'.
+    if (reconnecting || failureReported) return;
+    utils.warn("MQTT broker sent DISCONNECT; requesting a listener reconnect.");
+    reportFailure("Connection closed unexpectedly");
+    try { stopListening(true); }
+    catch (e) { utils.error("listenMqtt stopListening", e); }
+  });
 }
 
 function parseDelta(defaultFuncs, api, ctx, globalCallback, v) {

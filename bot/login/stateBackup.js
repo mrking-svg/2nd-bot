@@ -1,6 +1,6 @@
 // Keeps a last-known-good copy of account.txt so a corrupted, emptied or
 // deploy-reset state file never forces the owner to paste a fresh FB state.
-const fs = require("fs-extra");
+const fs = require("fs");
 const path = require("path");
 
 const ROOT = path.join(__dirname, "..", "..");
@@ -108,17 +108,12 @@ function bootstrapFromEnv(envRaw) {
     const currentId = userIdOf(currentRaw);
     const envId = userIdOf(envRaw);
 
-    // A valid backup is evidence that THIS process already rotated the session
-    // during an earlier run, so the file state is fresher than the static env
-    // var. On a fresh deploy the backup is gone and the env var becomes the
-    // bootstrap state again.
-    let backupId = "";
-    try {
-      if (fs.existsSync(BACKUP)) backupId = userIdOf(fs.readFileSync(BACKUP, "utf8"));
-    } catch (_) { /* no backup */ }
-    const rotatedSameAccount = envId && backupId && backupId === envId;
-
-    if (isValidState(currentRaw) && currentId && currentId === envId && rotatedSameAccount) return false;
+    // The file is the live state: the bot rewrites it after every login and
+    // the dashboard writes it when the owner pastes a new one. A static env
+    // var is only a bootstrap value, so it must not overwrite a valid state
+    // for the same account on every restart/deploy (that replaced freshly
+    // rotated cookies with an old copy and forced a new login each time).
+    if (isValidState(currentRaw) && currentId && currentId === envId) return false;
     fs.writeFileSync(FILE, String(envRaw).trim());
     return true;
   } catch (_) {

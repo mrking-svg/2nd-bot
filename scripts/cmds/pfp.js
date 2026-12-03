@@ -3,7 +3,7 @@ const { getProfile, getImages } = require("../../profileMedia.js");
 module.exports = {
   config: {
     name: "pfp",
-    aliases: ["profile", "pp", "profile-base", "pp-base", "profilepic"],
+    aliases: ["profile", "profile-base", "pp-base", "profilepic"],
     version: "4.0.0",
     author: "0xMr_King x ┃ Tanin Islam",
     role: 0,

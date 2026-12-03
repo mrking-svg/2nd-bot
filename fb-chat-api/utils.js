@@ -998,7 +998,13 @@ function parseAndCheckLogin(ctx, http, retryCount) {
                     return delay(retryTime).then(() => http.post(url, ctx.jar, data.request.formData)).then(parseAndCheckLogin(ctx, http, retryCount));
                 }
             }
-            if (data.statusCode === 404) return;
+            if (data.statusCode === 404) {
+                // Returning undefined here made callers do resData.length on
+                // undefined and throw an unrelated TypeError.
+                const err = new Error("Facebook returned 404 Not Found");
+                err.statusCode = 404;
+                throw err;
+            }
             if (data.statusCode !== 200) throw new Error("Status code: " + data.statusCode);
             let res = null;
             try { res = JSON.parse(makeParsable(data.body)); } catch (e) { throw e; }
