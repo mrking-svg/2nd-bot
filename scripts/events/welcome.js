@@ -48,7 +48,8 @@ async function flush(ctx, threadID) {
 		await api.sendMessage(payload, threadID);
 	}
 	catch (e) {
-		await api.sendMessage(payload, threadID);
+		try { await api.sendMessage(payload, threadID); }
+		catch (err) { console.error("[ ALIYA v4 WELCOME SEND ERROR ]", err && (err.message || err)); }
 	}
 }
 
@@ -95,7 +96,14 @@ module.exports = {
 		if (!bucket) {
 			bucket = { users: new Map(), timer: null };
 			pending.set(threadID, bucket);
-			bucket.timer = setTimeout(() => flush(ctx, threadID), COOLDOWN_MS);
+			bucket.timer = setTimeout(() => {
+				// The flush runs outside the event handler, so its rejection is
+				// not caught by the handler. Never let a welcome notice crash or
+				// spam the process.
+				Promise.resolve()
+					.then(() => flush(ctx, threadID))
+					.catch(err => console.error("[ ALIYA v4 WELCOME ERROR ]", err && (err.message || err)));
+			}, COOLDOWN_MS);
 		}
 		for (const user of fresh) bucket.users.set(user.id, user);
 	}

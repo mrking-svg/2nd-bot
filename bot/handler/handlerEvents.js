@@ -14,6 +14,37 @@ const emojiLastUsed = new Map();
 const emojiSpamCount = new Map();
 const runtimeSuspensions = new Map();
 
+// Bounded cache for user names resolved from the local DB / one Facebook call.
+const senderNameCache = new Map();
+
+// Command errors used to be posted in full (stack trace included) in the chat
+// every time a command failed. A single broken command in a busy group then
+// floods the thread, which looks like abuse to Facebook. Log the full stack to
+// the console, but tell the chat only once per command per thread every 5 min.
+const commandErrorNotice = new Map();
+const COMMAND_ERROR_NOTICE_MS = 5 * 60 * 1000;
+function replyCommandError(message, langCode, key, time, commandName, err, scope) {
+	const stack = err && err.stack ? err.stack : String((err && err.message) || err || "Unknown error");
+	console.error(`[ ALIYA v4 ${scope || "COMMAND"} ERROR ] ${commandName}\n${stack}`);
+
+	const cacheKey = `${message && message.threadID}:${commandName}:${key}`;
+	const last = commandErrorNotice.get(cacheKey) || 0;
+	if (Date.now() - last < COMMAND_ERROR_NOTICE_MS)
+		return Promise.resolve(null);
+	if (commandErrorNotice.size >= 2000) commandErrorNotice.clear();
+	commandErrorNotice.set(cacheKey, Date.now());
+
+	let text = `❌ | Command "${commandName}" failed. Please try again later.`;
+	try {
+		text = global.utils.getText({ lang: langCode, head: "handlerEvents" }, key, time, commandName, "Please try again later.");
+	}
+	catch (e) { /* fall back to the short English notice above */ }
+
+	return Promise.resolve()
+		.then(() => message.reply(text))
+		.catch(() => null);
+}
+
 // ---- Concurrency helpers (so many groups can be handled at the same time) ----
 // Dedupe simultaneous creation of the same user/thread record
 const pendingUserCreate = new Map();
@@ -160,9 +191,15 @@ async function resolveSenderName(api, usersData, userData, senderID) {
 	let name = userData?.name;
 	if (name) return name;
 
+	const key = String(senderID);
+	if (senderNameCache.has(key)) return senderNameCache.get(key);
+
+	// Read only from the local database first. Never hit an unauthenticated
+	// GraphQL endpoint for every message: that is extra Facebook traffic and
+	// gets rate-limited during busy periods.
 	if (!isNaN(senderID)) {
 		try {
-			name = await usersData.getName(senderID, false);
+			name = await usersData.getName(senderID, true);
 		} catch (err) {}
 	}
 
@@ -173,7 +210,13 @@ async function resolveSenderName(api, usersData, userData, senderID) {
 		} catch (err) {}
 	}
 
-	return name || "User";
+	name = name || "User";
+	if (name !== "User") {
+		// Small bounded cache so an unknown sender is resolved only once.
+		if (senderNameCache.size >= 5000) senderNameCache.clear();
+		senderNameCache.set(key, name);
+	}
+	return name;
 }
 
 function getRole(threadData, senderID) {
@@ -544,7 +587,7 @@ module.exports = function (api, threadModel, userModel, dashBoardModel, globalMo
 
 				// Snapshot EXP before the command. Commands that reward EXP
 				// themselves (daily, quizzes, ...) are left untouched; every
-				// other successful command gets a silent +50 below.
+				// other successful command gets a silent +10 below.
 				const expBefore = Number(global.db?.allUserData?.find(u => u.userID == senderID)?.exp) || 0;
 
 				await command.onStart({
@@ -562,7 +605,7 @@ module.exports = function (api, threadModel, userModel, dashBoardModel, globalMo
 					const freshUser = global.db?.allUserData?.find(u => u.userID == senderID);
 					const expAfter = Number(freshUser?.exp) || 0;
 					if (expAfter === expBefore)
-						await usersData.set(senderID, expAfter + 50, "exp");
+						await usersData.set(senderID, expAfter + 10, "exp");
 				}
 				catch (e) { /* EXP must never break a working command */ }
 
@@ -570,7 +613,7 @@ module.exports = function (api, threadModel, userModel, dashBoardModel, globalMo
 				log.info("CALL COMMAND", `${commandName} | ${senderName} | ${senderID} | ${threadID} | ${args.join(" ")}`);
 			} catch (err) {
 				log.err("CALL COMMAND", `An error occurred when calling the command ${commandName}`, err);
-				return await message.reply(utils.getText({ lang: langCode, head: "handlerEvents" }, "errorOccurred", time, commandName, removeHomeDir(err.stack ? err.stack.split("\n").slice(0, 5).join("\n") : JSON.stringify(err, null, 2))));
+				return await replyCommandError(message, langCode, "errorOccurred", time, commandName, err, "CALL COMMAND");
 			}
 		}
 
@@ -641,7 +684,7 @@ module.exports = function (api, threadModel, userModel, dashBoardModel, globalMo
 							await handler();
 							log.info("onChat", `${commandName} | ${senderName} | ${senderID} | ${threadID} | ${args.join(" ")}`);
 						} catch (err) {
-							await message.reply(utils.getText({ lang: langCode, head: "handlerEvents" }, "errorOccurred2", time, commandName, removeHomeDir(err.stack ? err.stack.split("\n").slice(0, 5).join("\n") : JSON.stringify(err, null, 2))));
+							await replyCommandError(message, langCode, "errorOccurred2", time, commandName, err, "onChat/onFirstChat");
 						}
 					}
 				}).catch(err => {
@@ -682,7 +725,7 @@ module.exports = function (api, threadModel, userModel, dashBoardModel, globalMo
 							await handler();
 							log.info("onAnyEvent", `${commandName} | ${senderID} | ${senderName} | ${threadID}`);
 						} catch (err) {
-							message.reply(utils.getText({ lang: langCode, head: "handlerEvents" }, "errorOccurred7", time, commandName, removeHomeDir(err.stack ? err.stack.split("\n").slice(0, 5).join("\n") : JSON.stringify(err, null, 2))));
+							replyCommandError(message, langCode, "errorOccurred7", time, commandName, err, "onAnyEvent");
 						}
 					}
 				}).catch(err => {
@@ -725,7 +768,7 @@ module.exports = function (api, threadModel, userModel, dashBoardModel, globalMo
 							await handler();
 							log.info("onFirstChat", `${commandName} | ${senderName} | ${senderID} | ${threadID} | ${args.join(" ")}`);
 						} catch (err) {
-							await message.reply(utils.getText({ lang: langCode, head: "handlerEvents" }, "errorOccurred2", time, commandName, removeHomeDir(err.stack ? err.stack.split("\n").slice(0, 5).join("\n") : JSON.stringify(err, null, 2))));
+							await replyCommandError(message, langCode, "errorOccurred2", time, commandName, err, "onChat/onFirstChat");
 						}
 					}
 				}).catch(err => {
@@ -871,7 +914,7 @@ module.exports = function (api, threadModel, userModel, dashBoardModel, globalMo
 							await handler();
 							log.info("onEvent", `${commandName} | ${author} | ${senderName} | ${threadID}`);
 						} catch (err) {
-							message.reply(utils.getText({ lang: langCode, head: "handlerEvents" }, "errorOccurred6", time, commandName, removeHomeDir(err.stack ? err.stack.split("\n").slice(0, 5).join("\n") : JSON.stringify(err, null, 2))));
+							replyCommandError(message, langCode, "errorOccurred6", time, commandName, err, "onEvent");
 						}
 					}
 				}).catch(err => {

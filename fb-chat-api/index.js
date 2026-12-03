@@ -395,8 +395,15 @@ function loginHelper(appState, email, password, globalOptions, callback, prCallb
         .then(res => {
             const mobileAgentRegex = /MPageLoadClientMetrics/gs;
             if (!mobileAgentRegex.test(res.body)) {
-                globalOptions.userAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121.0.0.0 Safari/537.36";
-                return utils.get('https://www.facebook.com/', jar, null, globalOptions, { noRef: true }).then(utils.saveCookies(jar));
+                // Use a desktop user agent for this one HTML fetch only. Changing
+                // globalOptions here used to switch the whole live session from
+                // the configured mobile browser to desktop, which makes Facebook
+                // treat the same cookies as a new/suspicious device.
+                const desktopOptions = {
+                    ...globalOptions,
+                    userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121.0.0.0 Safari/537.36"
+                };
+                return utils.get('https://www.facebook.com/', jar, null, desktopOptions, { noRef: true }).then(utils.saveCookies(jar));
             }
             return res;
         })

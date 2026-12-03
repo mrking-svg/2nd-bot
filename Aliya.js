@@ -18,7 +18,16 @@ const send = msg => { if (process.send) { try { process.send(msg); } catch (e) {
 // A single broken command must NOT take the whole bot down.
 const crashTimes = [];
 process.on("aliyaFacebookBlocked", where => {
-	console.error("[ALIYA] Facebook returned a temporary block during " + where + ". Keeping the bot online and pausing retries instead of shutting down.");
+	console.error("[ALIYA] Facebook returned a temporary block during " + where + ". Pausing the listener and reconnecting with backoff.");
+	// A send block means the live socket is no longer trustworthy. Do NOT
+	// keep the bot "online" while every reply fails silently: stop the
+	// listener and let the login layer reconnect the SAME cookies after a
+	// hard backoff. No account rotation, no full relogin.
+	try {
+		global.statusAccountBot = "can't login";
+		if (typeof global.__aliyaRestartListener === "function")
+			global.__aliyaRestartListener("facebook-send-blocked", true);
+	} catch (e) { /* the process stays alive */ }
 });
 process.on("unhandledRejection", error => {
 	const text = String((error && (error.message || error.error)) || error || "");

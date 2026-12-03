@@ -364,7 +364,7 @@ async function getAppStateFromEmail(spin = { _start: () => { }, _stop: () => { }
 					if (message && isExit) {
 						spin._stop();
 						log.error("LOGIN FACEBOOK", message);
-						process.exit();
+						throw new Error(message);
 					}
 
 					if (message) {
@@ -707,7 +707,7 @@ async function getAppStateToLogin(loginWithEmail) {
 		catch (err) {
 			spin._stop();
 			log.err("LOGIN FACEBOOK", getText('login', 'loginError'), err.message, err);
-			process.exit();
+			throw err;
 		}
 	}
 	return appState;
@@ -736,18 +736,25 @@ function stopListening(keyListen) {
 // sometimes rejects a cookie/login for a few minutes even when the account is
 // still logged in; exiting here was the main reason the bot kept going offline.
 let loginRetryTimer = null;
+let loginRetryAttempt = 0;
 function scheduleLoginRetry(reason, delayMs = 120000) {
 	if (loginRetryTimer) return;
 	global.__aliyaStartBusy = false;
 	global.statusAccountBot = 'can\'t login';
-	log.warn("LOGIN FACEBOOK", `Retrying the same account in ${Math.round(delayMs / 1000)}s (${reason}).`);
+	// Never hammer Facebook with the same rejected cookies. A checkpoint,
+	// suspension or rejected state is a signal to slow down, not to retry
+	// every three minutes until the account is disabled.
+	loginRetryAttempt++;
+	const base = Math.max(120000, Number(delayMs) || 120000);
+	const delay = Math.min(base * Math.pow(2, loginRetryAttempt - 1), 30 * 60 * 1000);
+	log.warn("LOGIN FACEBOOK", `Retrying the same account in ${Math.round(delay / 1000)}s (${reason}).`);
 	loginRetryTimer = setTimeout(() => {
 		loginRetryTimer = null;
 		startBot().catch(err => {
 			log.err("LOGIN FACEBOOK", "Login retry failed", err);
 			scheduleLoginRetry("retry failed", 300000);
 		});
-	}, delayMs);
+	}, delay);
 	if (typeof loginRetryTimer.unref === "function") loginRetryTimer.unref();
 }
 
@@ -775,11 +782,22 @@ async function startBot(loginWithEmail) {
 	global.__aliyaListenerRestarting = false;
 	console.log(colors.hex("#f5ab00")(createLine("START LOGGING IN", true)));
 	const currentVersion = require("../../package.json").version;
-	const tooOldVersion = (await axios.get("https://raw.githubusercontent.com/ntkhang03/Goat-Bot-V2-Storage/main/tooOldVersions.txt")).data || "0.0.0";
+	// A version lookup is not part of the login. If GitHub is slow or blocked,
+	// continue with the current build instead of leaving the process offline.
+	let tooOldVersion = "0.0.0";
+	try {
+		const versionRes = await axios.get(
+			"https://raw.githubusercontent.com/ntkhang03/Goat-Bot-V2-Storage/main/tooOldVersions.txt",
+			{ timeout: 15000 }
+		);
+		tooOldVersion = String(versionRes.data || "0.0.0").trim() || "0.0.0";
+	}
+	catch (err) {
+		log.warn("VERSION", `Version check skipped: ${err.message || err}`);
+	}
 	// nếu version cũ hơn
-	if ([-1, 0].includes(compareVersion(currentVersion, tooOldVersion))) {
-		log.err("VERSION", getText('version', 'tooOldVersion', colors.yellowBright('node update')));
-		process.exit();
+	if (tooOldVersion && [-1, 0].includes(compareVersion(currentVersion, tooOldVersion))) {
+		log.warn("VERSION", getText('version', 'tooOldVersion', colors.yellowBright('node update')));
 	}
 	/* { CHECK ORIGIN CODE } */
 
@@ -788,8 +806,21 @@ async function startBot(loginWithEmail) {
 
 	log.info("LOGIN FACEBOOK", getText('login', 'currentlyLogged'));
 
-	let appState = await getAppStateToLogin(loginWithEmail);
+	// A failed email/2FA login is recoverable: never let it kill the process.
+	// Retry the same single account with back-off instead.
+	let appState;
+	try {
+		appState = await getAppStateToLogin(loginWithEmail);
+	}
+	catch (err) {
+		log.err("LOGIN FACEBOOK", "Could not read the Facebook state.", err && (err.message || err));
+		return scheduleLoginRetry("state read failed", 300000);
+	}
 	appState = filterKeysAppState(appState);
+	if (!appState.length) {
+		log.err("LOGIN FACEBOOK", "account.txt has no usable session cookies. Waiting for a fresh state.");
+		return scheduleLoginRetry("empty state", 300000);
+	}
 	// Do NOT write account.txt on startup or exit: rewriting the pasted state
 	// can rotate xs. The single-account state is kept exactly as provided.
 	// ——————————————————— LOGIN ———————————————————— //
@@ -899,6 +930,9 @@ async function startBot(loginWithEmail) {
 
 			global.GoatBot.fcaApi = api;
 			global.__aliyaStartBusy = false;
+			// A successful session clears the retry backoff for the next time
+			// Facebook temporarily rejects a reconnect.
+			loginRetryAttempt = 0;
 			// Every outgoing message (text/image/video/audio/file) keeps the typing
 			// indicator on until Facebook confirms delivery.
 			require("../handler/typingSend.js").wrap(api);
@@ -928,61 +962,51 @@ async function startBot(loginWithEmail) {
 			log.info("LANGUAGE", global.GoatBot.config.language);
 			log.info("BOT NICK NAME", global.GoatBot.config.nickNameBot || "GOAT BOT");
 			// ———————————————————— GBAN ————————————————————— //
-			let dataGban;
-
+			// These are informational GitHub lookups. They must never decide
+			// whether the bot process stays alive: a GitHub outage used to make
+			// process.exit() run right after a successful Facebook login.
+			let dataGban = {};
 			try {
-				// convert to promise
-				const item = await axios.get("https://raw.githubusercontent.com/Savage-Army/gban/refs/heads/main/gban.json");
-				dataGban = item.data;
+				const item = await axios.get(
+					"https://raw.githubusercontent.com/Savage-Army/gban/refs/heads/main/gban.json",
+					{ timeout: 15000 }
+				);
+				dataGban = item.data && typeof item.data === "object" ? item.data : {};
 
-				// ————————————————— CHECK BOT ————————————————— //
-				const botID = api.getCurrentUserID();
-				if (dataGban.hasOwnProperty(botID)) {
-					if (!dataGban[botID].toDate) {
-						log.err('GBAN', getText('login', 'gbanMessage', dataGban[botID].date, dataGban[botID].reason, dataGban[botID].date));
+				const checkGban = id => {
+					const record = dataGban[id];
+					if (!record) return;
+					if (!record.toDate) {
+						log.err('GBAN', getText('login', 'gbanMessage', record.date, record.reason, record.date));
+						hasBanned = true;
+						return;
+					}
+					const until = new Date(record.date).getTime();
+					if (!isNaN(until) && Date.now() < until) {
+						log.err('GBAN', getText('login', 'gbanMessage', record.date, record.reason, record.date, record.toDate));
 						hasBanned = true;
 					}
-					else {
-						const currentDate = (new Date((await axios.get("http://worldtimeapi.org/api/timezone/UTC")).data.utc_datetime)).getTime();
-						if (currentDate < (new Date(dataGban[botID].date)).getTime()) {
-							log.err('GBAN', getText('login', 'gbanMessage', dataGban[botID].date, dataGban[botID].reason, dataGban[botID].date, dataGban[botID].toDate));
-							hasBanned = true;
-						}
-					}
-				}
-				// ———————————————— CHECK ADMIN ———————————————— //
-				for (const idad of global.GoatBot.config.adminBot) {
-					if (dataGban.hasOwnProperty(idad)) {
-						if (!dataGban[idad].toDate) {
-							log.err('GBAN', getText('login', 'gbanMessage', dataGban[idad].date, dataGban[idad].reason, dataGban[idad].date));
-							hasBanned = true;
-						}
-						else {
-							const currentDate = (new Date((await axios.get("http://worldtimeapi.org/api/timezone/UTC")).data.utc_datetime)).getTime();
-							if (currentDate < (new Date(dataGban[idad].date)).getTime()) {
-								log.err('GBAN', getText('login', 'gbanMessage', dataGban[idad].date, dataGban[idad].reason, dataGban[idad].date, dataGban[idad].toDate));
-								hasBanned = true;
-							}
-						}
-					}
-				}
-				if (hasBanned == true)
-					process.exit();
+				};
+
+				checkGban(api.getCurrentUserID());
+				for (const idad of global.GoatBot.config.adminBot)
+					checkGban(idad);
 			}
 			catch (e) {
-				console.log(e);
 				log.err('GBAN', getText('login', 'checkGbanError'));
-				process.exit();
+				dataGban = {};
 			}
 			// ———————————————— NOTIFICATIONS ———————————————— //
-			let notification;
+			let notification = "";
 			try {
-				const getNoti = await axios.get("https://raw.githubusercontent.com/ntkhang03/Goat-Bot-V2-Gban/master/notification.txt");
-				notification = getNoti.data;
+				const getNoti = await axios.get(
+					"https://raw.githubusercontent.com/ntkhang03/Goat-Bot-V2-Gban/master/notification.txt",
+					{ timeout: 15000 }
+				);
+				notification = getNoti.data || "";
 			}
 			catch (err) {
-				log.err("ERROR", "Can't get notifications data");
-				process.exit();
+				log.warn("NOTIFICATION", "Notification feed unavailable; continuing without it.");
 			}
 			// Persist the cookies Facebook rotated during THIS successful login.
 			// Sakura does the same after login. Without this, every restart
@@ -1000,7 +1024,9 @@ async function startBot(loginWithEmail) {
 			}
 			if (hasBanned == true) {
 				log.err('GBAN', getText('login', 'youAreBanned'));
-				process.exit();
+				// Keep the process (and the uptime page) alive. The GBAN flag
+				// already suppresses command handling below; exiting here only
+				// created a restart loop that looked like the bot was offline.
 			}
 			// ——————————————————— LOAD DATA ——————————————————— //
 			const { threadModel, userModel, dashBoardModel, globalModel, threadsData, usersData, dashBoardData, globalData, sequelize } = await require(process.env.NODE_ENV === 'development' ? "./loadData.dev.js" : "./loadData.js")(api, createLine);
