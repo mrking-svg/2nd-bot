@@ -1367,6 +1367,14 @@ async function startBot(loginWithEmail) {
 			global.__aliyaRestartListener = scheduleListenerRetry;
 			function markMqttReady() {
 				cancelListenerRetry();
+				// A reconnect after a block must clear the offline page and the
+				// send pause; otherwise the bot stays silent even though the
+				// listener is healthy again.
+				if (global.__aliyaMarkedOffline) {
+					global.__aliyaMarkedOffline = false;
+					global.__aliyaSendBlockedUntil = 0;
+					if (process.send) { try { process.send({ type: "READY" }); } catch (e) { /* no supervisor */ } }
+				}
 				if (mqttReadyOnce) return;
 				mqttReadyOnce = true;
 				log.info("MQTT", "Facebook listener is connected. Bot can receive messages.");
@@ -1395,13 +1403,18 @@ async function startBot(loginWithEmail) {
 					// A hard Facebook block must stop the reconnect loop for a
 					// while, but it must not kill the bot process.
 					if (isFacebookBlocked(error)) {
-						log.err("LOGIN FACEBOOK", "Facebook temporarily blocked the listener. Keeping the bot online and retrying the same session in 15 min.");
+						log.err("LOGIN FACEBOOK", "Facebook temporarily blocked the listener. Keeping the process alive and retrying the same session in 5 min.");
 						global.statusAccountBot = 'can\'t login';
 						// Suppress outgoing messages during the wait as well: 1357001
 						// usually means "blocked from sending", not "session dead".
-						global.__aliyaSendBlockedUntil = Math.max(Number(global.__aliyaSendBlockedUntil || 0), Date.now() + 15 * 60 * 1000);
+						global.__aliyaSendBlockedUntil = Math.max(Number(global.__aliyaSendBlockedUntil || 0), Date.now() + 5 * 60 * 1000);
+						// The listener is really down for this window, so the public
+						// health page must say offline instead of online.
+						if (process.send) {
+							try { process.send({ type: "ALL_ACCOUNTS_FAILED", reason: "listener blocked" }); global.__aliyaMarkedOffline = true; } catch (_e) { /* supervisor gone */ }
+						}
 						cancelListenerRetry();
-						return scheduleListenerRetry("facebook-blocked", true, 15 * 60 * 1000);
+						return scheduleListenerRetry("facebook-blocked", true, 5 * 60 * 1000);
 					}
 					// Checkpoint/suspension means the session is dead, but the
 					// process stays alive so a fresh state can recover it.

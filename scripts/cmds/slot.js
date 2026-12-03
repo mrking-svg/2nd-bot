@@ -48,7 +48,9 @@ module.exports = {
       return message.reply({ body: ">🎀 ( 𝐋𝐢𝐦𝐢𝐭 𝐑𝐞𝐚𝐜𝐡𝐞𝐝 )\n━━━━━━━━━━━━━━━━━━\n🚫 | 𝐁𝐚𝐛𝐲, 𝐲𝐨𝐮 𝐡𝐚𝐯𝐞 𝐟𝐢𝐧𝐢𝐬𝐡𝐞𝐝 𝐲𝐨𝐮𝐫 𝟒𝟎 𝐬𝐩𝐢𝐧𝐬!\n⏳ | 𝐂𝐨𝐦𝐞 𝐛𝐚𝐜𝐤 𝐚𝐟𝐭𝐞𝐫 " + wait + "." });
     }
 
-    // 4. Advanced Slot Logic (Win 45%, Loss 55%)
+    // 4. Slot payout table (house edge ~6%):
+    //    5x 3% | 3x 11% | 2x 23% | loss 63%
+    //    A 2x win shows a matching pair; 3x/5x show three of a kind.
     const rng = Math.random();
     const slots = ["🍒", "💎", "⭐", "💰", "🍀"];
     let s1, s2, s3;
@@ -56,18 +58,27 @@ module.exports = {
     let multiplier = 0;
     let jackpot = null;
 
-    if (rng < 0.01) {
+    if (rng < 0.03) {
       gameResult = "big_jackpot";
       jackpot = "rare";
       s1 = s2 = s3 = "👑";
       multiplier = 5;
     }
-    else if (rng < 0.45) {
+    else if (rng < 0.14) {
       gameResult = "small_jackpot";
       jackpot = "mini";
       const winSymbol = slots[Math.floor(Math.random() * slots.length)];
       s1 = s2 = s3 = winSymbol;
       multiplier = 3;
+    }
+    else if (rng < 0.37) {
+      gameResult = "win";
+      const winSymbol = slots[Math.floor(Math.random() * slots.length)];
+      let other = slots[Math.floor(Math.random() * slots.length)];
+      while (other === winSymbol) other = slots[Math.floor(Math.random() * slots.length)];
+      s1 = s2 = winSymbol;
+      s3 = other;
+      multiplier = 2;
     }
     else {
       gameResult = "loss";
@@ -106,7 +117,7 @@ module.exports = {
 
     if (gameResult === "big_jackpot") {
       return message.reply({ body: `${header}• 𝐁𝐚𝐛𝐲, 𝐁𝐈𝐆 𝐉𝐀𝐂𝐊𝐏𝐎𝐓! 𝐘𝐨𝐮 𝐰𝐨𝐧 $${toBold(formatNumber(betAmount * multiplier))} (${toBold(multiplier)}x)\n${resultLine}\n${spinLine}${dailyLine}` });
-    } else if (gameResult === "small_jackpot") {
+    } else if (gameResult === "small_jackpot" || gameResult === "win") {
       return message.reply({ body: `${header}• 𝐁𝐚𝐛𝐲, 𝐘𝐨𝐮 𝐰𝐨𝐧 $${toBold(formatNumber(betAmount * multiplier))} (${toBold(multiplier)}x)\n${resultLine}\n${spinLine}${dailyLine}` });
     } else {
       return message.reply({ body: `${header}• 𝐁𝐚𝐛𝐲, 𝐘𝐨𝐮 𝐥𝐨𝐬𝐭 $${toBold(formatNumber(betAmount))}\n${resultLine}\n${spinLine}${dailyLine}` });

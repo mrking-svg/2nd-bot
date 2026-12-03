@@ -20,9 +20,9 @@ const crashTimes = [];
 process.on("aliyaFacebookBlocked", where => {
 	// 1357001 is Facebook's "temporarily blocked from sending". The MQTT
 	// listener is usually still healthy, so killing it only made the bot
-	// look offline for 30 minutes. Keep receiving and pause outgoing
-	// messages instead; the gate lives in bot/handler/typingSend.js.
-	const pauseMs = 15 * 60 * 1000;
+	// look offline. Keep receiving and pause outgoing messages instead;
+	// the gate lives in bot/handler/typingSend.js.
+	const pauseMs = 5 * 60 * 1000;
 	const until = Date.now() + pauseMs;
 	if (!global.__aliyaSendBlockedUntil || global.__aliyaSendBlockedUntil < until)
 		global.__aliyaSendBlockedUntil = until;

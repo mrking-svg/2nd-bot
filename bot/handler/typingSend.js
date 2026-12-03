@@ -23,6 +23,17 @@ function wrap(api) {
 	const original = api.sendMessage.bind(api);
 	api.__typingSendWrapped = true;
 
+	// A burst of replies is what triggers Facebook's 1357001 rate limit.
+	// Reserve a slot for every outgoing message so concurrent commands cannot
+	// fire at the same second. The queue is in-process and only delays sends.
+	const SEND_GAP_MS = 2000;
+	function reserveSendSlot() {
+		const now = Date.now();
+		const at = Math.max(now, Number(global.__aliyaNextSendAt) || 0);
+		global.__aliyaNextSendAt = at + SEND_GAP_MS;
+		return at - now;
+	}
+
 	api.sendMessage = function (form, threadID, ...rest) {
 		// Facebook answered 1357001 ("temporarily blocked from sending").
 		// Keep the listener and the bot online, but do not keep hitting
@@ -41,9 +52,27 @@ function wrap(api) {
 			}
 			return Promise.reject(err);
 		}
+
+		const delay = reserveSendSlot();
+
 		// Keep the exact original argument shape so reply IDs and isGroup still work.
-		if (!typing.isEnabled("send") || !threadID || typeof threadID === "function")
-			return original(form, threadID, ...rest);
+		if (!typing.isEnabled("send") || !threadID || typeof threadID === "function") {
+			if (delay <= 0) return original(form, threadID, ...rest);
+			if (typeof rest[0] === "function") {
+				const callback = rest[0];
+				setTimeout(() => {
+					try { original(form, threadID, callback, ...rest.slice(1)); }
+					catch (err) { try { callback(err); } catch (_e) { /* ignore */ } }
+				}, delay);
+				return;
+			}
+			return new Promise((resolve, reject) => {
+				setTimeout(() => {
+					try { Promise.resolve(original(form, threadID, ...rest)).then(resolve, reject); }
+					catch (err) { reject(err); }
+				}, delay);
+			});
+		}
 
 		const handle = typing.start(api, threadID, "send");
 		let stopped = false;
@@ -60,15 +89,28 @@ function wrap(api) {
 				stop();
 				try { callback(err, info); } catch (_e) { /* caller callback must not break send */ }
 			};
-			try {
-				return original(form, threadID, done, ...rest.slice(1));
+			const run = () => original(form, threadID, done, ...rest.slice(1));
+			if (delay > 0) {
+				setTimeout(() => {
+					try { run(); }
+					catch (err) { stop(); try { callback(err); } catch (_e) { /* ignore */ } }
+				}, delay);
+				return;
 			}
+			try { return run(); }
 			catch (err) { stop(); throw err; }
 		}
 
-		try {
-			return withStop(original(form, threadID, ...rest), stop);
+		const run = () => withStop(original(form, threadID, ...rest), stop);
+		if (delay > 0) {
+			return new Promise((resolve, reject) => {
+				setTimeout(() => {
+					try { run().then(resolve, reject); }
+					catch (err) { stop(); reject(err); }
+				}, delay);
+			});
 		}
+		try { return run(); }
 		catch (err) { stop(); throw err; }
 	};
 
