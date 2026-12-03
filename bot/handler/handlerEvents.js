@@ -542,6 +542,11 @@ module.exports = function (api, threadModel, userModel, dashBoardModel, globalMo
 				createMessageSyntaxError(commandName);
 				const getText2 = createGetText2(langCode, `${process.cwd()}/languages/cmds/${langCode}.js`, prefix, command);
 
+				// Snapshot EXP before the command. Commands that reward EXP
+				// themselves (daily, quizzes, ...) are left untouched; every
+				// other successful command gets a silent +50 below.
+				const expBefore = Number(global.db?.allUserData?.find(u => u.userID == senderID)?.exp) || 0;
+
 				await command.onStart({
 					...parameters,
 					message,
@@ -550,6 +555,17 @@ module.exports = function (api, threadModel, userModel, dashBoardModel, globalMo
 					getLang: getText2,
 					removeCommandNameFromBody
 				});
+
+				// Hidden EXP: no message is sent, the user only sees it in
+				// /rank or /balance later.
+				try {
+					const freshUser = global.db?.allUserData?.find(u => u.userID == senderID);
+					const expAfter = Number(freshUser?.exp) || 0;
+					if (expAfter === expBefore)
+						await usersData.set(senderID, expAfter + 50, "exp");
+				}
+				catch (e) { /* EXP must never break a working command */ }
+
 				timestamps[senderID] = dateNow;
 				log.info("CALL COMMAND", `${commandName} | ${senderName} | ${senderID} | ${threadID} | ${args.join(" ")}`);
 			} catch (err) {

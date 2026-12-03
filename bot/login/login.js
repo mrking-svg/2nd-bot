@@ -1095,12 +1095,17 @@ async function startBot(loginWithEmail) {
 			console.log(`\x1b[1m\x1b[33m${("COPYRIGHT:")}\x1b[0m\x1b[1m\x1b[37m \x1b[0m\x1b[1m\x1b[36m${("ALIYA OFFICIAL V4 | Made by 0xMr_King x ┃ Tanin Islam")}\x1b[0m`);
 			logColor("#f5ab00", character);
 			global.GoatBot.config.adminBot = adminBot;
-			// Hard-lock the session-protection flags. Even if a runtime setting
-			// command or an old config tried to turn them on, config.json on
-			// disk can never re-enable hourly restarts or periodic state writes.
+			// Hard-lock the session-protection flags. Cookie refresh / relogin
+			// stays off, but a listener-only restart is enabled in memory: it
+			// reconnects the SAME MQTT socket without touching account.txt.
+			// SakuraBot_V2 does this every hour by default; without it an MQTT
+			// stream can go silent for hours while the process still looks live.
 			{
 				const cfg = global.GoatBot.config;
-				if (cfg.restartListenMqtt) cfg.restartListenMqtt.enable = false;
+				if (!cfg.restartListenMqtt) cfg.restartListenMqtt = {};
+				cfg.restartListenMqtt.enable = true;
+				cfg.restartListenMqtt.timeRestart = 3600000;
+				cfg.restartListenMqtt.delayAfterStopListening = 2000;
 				cfg.autoRefreshFbstate = false;
 				cfg.fbstateRefreshMs = 0;
 				if (cfg.database) cfg.database.autoSyncWhenStart = false;
@@ -1455,6 +1460,7 @@ async function startBot(loginWithEmail) {
 
 					logColor("#f5ab00", character);
 				}
+				const restartDelay = Math.min(5000, Math.max(500, Number(restartListenMqtt.delayAfterStopListening) || 2000));
 				const restart = setInterval(async function () {
 					if (restartListenMqtt.enable == false) {
 						clearInterval(restart);
@@ -1466,12 +1472,13 @@ async function startBot(loginWithEmail) {
 						cancelListenerRetry();
 						listenerRetryAttempt = 0;
 						await stopListening();
-						await sleep(1000);
+						await sleep(restartDelay);
 						global.GoatBot.Listening = api.listenMqtt(createCallBackListen());
-						log.info("LISTEN_MQTT", getText('login', 'restartListenMessage2'));
+						log.info("LISTEN_MQTT", "Listener refreshed with the saved session (same account).");
 					}
 					catch (e) {
 						log.err("LISTEN_MQTT", getText('login', 'restartListenMessageError'), e);
+						scheduleListenerRetry("keepalive restart failed");
 					}
 				}, restartListenMqtt.timeRestart);
 				global.intervalRestartListenMqtt = restart;
