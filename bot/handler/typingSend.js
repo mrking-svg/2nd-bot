@@ -26,7 +26,7 @@ function wrap(api) {
 	// A burst of replies is what triggers Facebook's 1357001 rate limit.
 	// Reserve a slot for every outgoing message so concurrent commands cannot
 	// fire at the same second. The queue is in-process and only delays sends.
-	const SEND_GAP_MS = 2000;
+	const SEND_GAP_MS = 3000;
 	// Do not let a busy group build an unlimited reply queue. A 60s backlog is
 	// already 30 messages; beyond that the reply is dropped so the account is
 	// not hammered and the process cannot run out of memory.

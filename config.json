@@ -90,7 +90,7 @@
   },
   "commandSpamGuard": {
     "enable": true,
-    "seconds": 7,
+    "seconds": 15,
     "notify": false,
     "notes": "global per-user command throttle; blocks another command until seconds pass and shows a wait message"
   },
