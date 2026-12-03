@@ -82,7 +82,7 @@
   "nickNameBot": "Aliya Official",
   "prefix": "(",
   "typingIndicator": {
-    "enable": false,
+    "enable": true,
     "onReply": false,
     "onReaction": false,
     "onSend": true,
@@ -91,7 +91,7 @@
   "commandSpamGuard": {
     "enable": true,
     "seconds": 15,
-    "notify": false,
+    "notify": true,
     "notes": "global per-user command throttle; blocks another command until seconds pass and shows a wait message"
   },
   "database": {
