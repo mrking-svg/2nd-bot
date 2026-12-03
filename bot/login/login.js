@@ -959,8 +959,8 @@ async function startBot(loginWithEmail) {
 					return scheduleRestrictedRetry("checkpoint/suspension");
 				}
 				if (isFacebookBlocked(error)) {
-					log.err("LOGIN FACEBOOK", "Facebook temporarily blocked the login. Keeping the process alive and retrying later.");
-					return scheduleRestrictedRetry("facebook blocked login");
+					log.err("LOGIN FACEBOOK", "Facebook temporarily blocked the login. Keeping the process alive and retrying the same account in 5 min.");
+					return scheduleLoginRetry("facebook blocked login", 5 * 60 * 1000);
 				}
 				if (facebookAccount.email && facebookAccount.password) {
 					global.__aliyaStartBusy = false;
@@ -1040,8 +1040,35 @@ async function startBot(loginWithEmail) {
 				if (liveState && liveState.length) Promise.resolve().then(() => remoteState.save(liveState)).catch(() => { });
 			}
 			catch (_e) { /* the session store is best effort */ }
-			// Every outgoing message (text/image/video/audio/file) keeps the typing
-			// indicator on until Facebook confirms delivery.
+			// Commands call getThreadInfo on every use. Cache it for 5 minutes so
+			// 250 users do not burn the account's GraphQL read quota and trigger
+			// a temporary block.
+			try {
+				const originalGetThreadInfo = api.getThreadInfo.bind(api);
+				const threadInfoCache = new Map();
+				api.getThreadInfo = function (threadID, ...args) {
+					const callback = typeof args[0] === "function" ? args[0] : null;
+					const rest = callback ? args.slice(1) : args;
+					const key = String(threadID);
+					const hit = threadInfoCache.get(key);
+					let promise;
+					if (hit && Date.now() - hit.at < 5 * 60 * 1000)
+						promise = Promise.resolve(hit.value);
+					else
+						promise = Promise.resolve(originalGetThreadInfo(threadID, ...rest)).then(value => {
+							if (value) threadInfoCache.set(key, { at: Date.now(), value });
+							return value;
+						});
+					if (callback) {
+						promise.then(value => callback(null, value), error => callback(error));
+						return;
+					}
+					return promise;
+				};
+			}
+			catch (_e) { /* the cache is best effort */ }
+			// Outgoing messages go through the rate-limit gate (and the optional
+			// typing indicator when it is enabled in config.json).
 			require("../handler/typingSend.js").wrap(api);
 			// fb-chat-api calls ws3.relogin() on ANY MQTT socket error. A full
 			// Facebook login there is destructive: it reuses the same cookies,

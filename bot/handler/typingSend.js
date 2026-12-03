@@ -27,9 +27,14 @@ function wrap(api) {
 	// Reserve a slot for every outgoing message so concurrent commands cannot
 	// fire at the same second. The queue is in-process and only delays sends.
 	const SEND_GAP_MS = 2000;
+	// Do not let a busy group build an unlimited reply queue. A 60s backlog is
+	// already 30 messages; beyond that the reply is dropped so the account is
+	// not hammered and the process cannot run out of memory.
+	const MAX_BACKLOG_MS = 60000;
 	function reserveSendSlot() {
 		const now = Date.now();
 		const at = Math.max(now, Number(global.__aliyaNextSendAt) || 0);
+		if (at - now > MAX_BACKLOG_MS) return -1;
 		global.__aliyaNextSendAt = at + SEND_GAP_MS;
 		return at - now;
 	}
@@ -54,6 +59,16 @@ function wrap(api) {
 		}
 
 		const delay = reserveSendSlot();
+		if (delay < 0) {
+			const err = new Error("Send queue is full; dropping this reply to protect the account from a Facebook block.");
+			err.code = "ALIYA_SEND_QUEUE_FULL";
+			console.warn("[ALIYA] " + err.message);
+			if (typeof rest[0] === "function") {
+				try { rest[0](err); } catch (_e) { /* ignore */ }
+				return;
+			}
+			return Promise.reject(err);
+		}
 
 		// Keep the exact original argument shape so reply IDs and isGroup still work.
 		if (!typing.isEnabled("send") || !threadID || typeof threadID === "function") {
