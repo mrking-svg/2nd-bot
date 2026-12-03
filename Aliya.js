@@ -123,14 +123,54 @@ function validJSON(pathDir) {
 }
 
 // Single-account mode: account.txt is the only login source.
-// On cloud hosts ACCOUNT_TXT simply fills that same file before login.
+// On cloud hosts ACCOUNT_TXT/FBSTATE only bootstraps a missing state or a
+// deliberately different account. It must never overwrite rotated cookies of
+// the same account on every restart, or the owner would have to paste a new
+// state after every deploy.
 try {
-	if (process.env.ACCOUNT_TXT) fs.writeFileSync(path.join(__dirname, "account.txt"), process.env.ACCOUNT_TXT);
+	const stateBackup = require("./bot/login/stateBackup");
+	const envState = process.env.ACCOUNT_TXT || process.env.FBSTATE || process.env.FB_APPSTATE;
+	if (envState) stateBackup.bootstrapFromEnv(envState);
 	if (!fs.existsSync(path.join(__dirname, "account.txt"))) fs.writeFileSync(path.join(__dirname, "account.txt"), "[]");
-	// If the state file was emptied/corrupted, recover the last known good copy.
-	require("./bot/login/stateBackup").restoreIfNeeded();
+	// Recover the newest known-good state instead of a deploy-reset old copy.
+	stateBackup.prepare();
 }
 catch (e) { console.warn("[ALIYA] Could not prepare account.txt:", e.message); }
+
+// One live session per Facebook account. Two processes that present the same
+// cookies make Facebook invalidate the session and can suspend the ID. This
+// lock only catches a duplicate on the SAME machine (Termux/PM2); cloud hosts
+// run in separate containers, so never start a second host with this state.
+try {
+	const os = require("os");
+	const accountRaw = fs.readFileSync(path.join(__dirname, "account.txt"), "utf8");
+	const accountState = JSON.parse(accountRaw);
+	const cUser = Array.isArray(accountState) && accountState.find(item => item && item.key === "c_user");
+	const accountId = cUser && cUser.value != null ? String(cUser.value) : "";
+	if (accountId && accountId !== "0") {
+		const lockFile = path.join(os.tmpdir(), `aliya-bot-${accountId}.lock`);
+		let holder = 0;
+		try { holder = Number(fs.readFileSync(lockFile, "utf8").trim()) || 0; } catch (_) { /* no lock yet */ }
+		let holderAlive = false;
+		if (holder && holder !== process.pid) {
+			try { process.kill(holder, 0); holderAlive = true; }
+			catch (err) { holderAlive = err && err.code === "EPERM"; }
+		}
+		if (holderAlive) {
+			console.error(`[ALIYA] Another bot process (PID ${holder}) is already using this Facebook account. Refusing to start a second session.`);
+			process.exit(1);
+		}
+		try { fs.writeFileSync(lockFile, String(process.pid)); } catch (_) { /* best effort */ }
+		const releaseLock = () => {
+			try {
+				if (fs.readFileSync(lockFile, "utf8").trim() === String(process.pid)) fs.unlinkSync(lockFile);
+			}
+			catch (_) { /* already gone */ }
+		};
+		process.on("exit", releaseLock);
+	}
+}
+catch (_) { /* a lock problem must never stop the bot */ }
 
 const dirConfig = getConfigPath("config", ".json");
 const dirConfigCommands = getConfigPath("configCommands", ".json");

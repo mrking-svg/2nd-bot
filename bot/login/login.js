@@ -737,6 +737,10 @@ function stopListening(keyListen) {
 // still logged in; exiting here was the main reason the bot kept going offline.
 let loginRetryTimer = null;
 let loginRetryAttempt = 0;
+// A rejected (dead) cookie will not come back by retrying. After a few
+// spaced attempts, stop knocking on Facebook and simply wait for a new state.
+let stateRejectedAttempts = 0;
+const MAX_STATE_REJECTED_ATTEMPTS = 4;
 function scheduleLoginRetry(reason, delayMs = 120000) {
 	if (loginRetryTimer) return;
 	global.__aliyaStartBusy = false;
@@ -895,9 +899,9 @@ async function startBot(loginWithEmail) {
 				}
 				// A rejected cookie session must never leave a half-started
 				// process that looks "online" but cannot reply to anything.
-				// Try the last-known-good state exactly once, otherwise hand a
-				// clean exit to the supervisor (it backs off and waits for a
-				// freshly pasted state instead of spinning).
+				// Try the last-known-good state once, in the same process (no
+				// extra restart / second login), otherwise stop hammering
+				// Facebook and wait for a freshly pasted state.
 				if (!global.__aliyaLoginRecoveryTried) {
 					global.__aliyaLoginRecoveryTried = true;
 					try {
@@ -907,22 +911,27 @@ async function startBot(loginWithEmail) {
 						// Only restore the backup when it belongs to the SAME
 						// Facebook account. Restoring another account's cookies
 						// would silently rotate accounts, which is forbidden.
-						const userId = raw => {
-							try {
-								const hit = JSON.parse(raw).find(x => x && x.key === "c_user");
-								return hit ? String(hit.value) : "";
-							}
-							catch (_) { return ""; }
-						};
-						const sameAccount = userId(currentRaw) && userId(currentRaw) === userId(backupRaw);
+						const currentId = backup.userIdOf(currentRaw);
+						const sameAccount = currentId && currentId === backup.userIdOf(backupRaw);
 						if (backupRaw && backupRaw !== currentRaw && backup.isValidState(backupRaw) && sameAccount) {
 							writeFileSync(dirAccount, backupRaw);
 							latestChangeContentAccount = fs.statSync(dirAccount).mtimeMs;
-							log.warn("LOGIN FACEBOOK", "Restored last-known-good FB state. Restarting.");
-							return process.exit(2);
+							global.__aliyaStartBusy = false;
+							log.warn("LOGIN FACEBOOK", "Restored last-known-good FB state. Retrying in this process.");
+							return startBot().catch(err => {
+								log.err("LOGIN FACEBOOK", "Backup state retry failed", err);
+								scheduleLoginRetry("backup retry failed", 300000);
+							});
 						}
 					}
 					catch (_e) { /* recovery is best effort */ }
+				}
+				stateRejectedAttempts++;
+				if (stateRejectedAttempts >= MAX_STATE_REJECTED_ATTEMPTS) {
+					global.__aliyaStartBusy = false;
+					global.statusAccountBot = "can't login";
+					log.err("LOGIN FACEBOOK", "Saved FB state was rejected repeatedly. Automatic retries stopped so Facebook is not hammered; the process stays online. Paste a fresh state into account.txt to recover.");
+					return;
 				}
 				log.err("LOGIN FACEBOOK", "Saved FB state is rejected by Facebook. Waiting for a fresh state, the bot stays online and retries.");
 				return scheduleLoginRetry("state rejected", 180000);
@@ -933,6 +942,8 @@ async function startBot(loginWithEmail) {
 			// A successful session clears the retry backoff for the next time
 			// Facebook temporarily rejects a reconnect.
 			loginRetryAttempt = 0;
+			stateRejectedAttempts = 0;
+			global.__aliyaLoginRecoveryTried = false;
 			// Every outgoing message (text/image/video/audio/file) keeps the typing
 			// indicator on until Facebook confirms delivery.
 			require("../handler/typingSend.js").wrap(api);
@@ -1149,10 +1160,10 @@ async function startBot(loginWithEmail) {
 			writeFileSync(global.client.dirConfigCommands, JSON.stringify(global.GoatBot.configCommands, null, 2));
 
 			// Facebook can log the account out while MQTT still looks connected.
-			// Ask Facebook for the bot's own profile every 5 minutes through the
-			// same session the bot uses. Two consecutive failures stop the child
-			// process, so /health reports offline instead of showing a "live"
-			// bot that can neither receive nor send anything.
+			// Ask Facebook for the bot's own profile when MQTT has been quiet for
+			// a long time through the same session the bot uses. Two consecutive
+			// failures refresh the listener instead of keeping a "live" bot that
+			// can neither receive nor send anything.
 			let sessionCheckBusy = false;
 			let sessionMisses = 0;
 			let sessionRecheckTimer = null;
