@@ -1140,24 +1140,20 @@ async function startBot(loginWithEmail) {
 			console.log(`\x1b[1m\x1b[33m${("COPYRIGHT:")}\x1b[0m\x1b[1m\x1b[37m \x1b[0m\x1b[1m\x1b[36m${("ALIYA OFFICIAL V4 | Made by 0xMr_King x ┃ Tanin Islam")}\x1b[0m`);
 			logColor("#f5ab00", character);
 			global.GoatBot.config.adminBot = adminBot;
-			// Hard-lock the session-protection flags. Cookie refresh / relogin
-			// stays off, but a listener-only restart is enabled in memory: it
-			// reconnects the SAME MQTT socket without touching account.txt.
-			// SakuraBot_V2 does this every hour by default; without it an MQTT
-			// stream can go silent for hours while the process still looks live.
+			// Session-protection flags. Cookie refresh and scheduled listener
+			// churn stay OFF: stopping a healthy MQTT socket every hour forces a
+			// fresh Facebook login, which is exactly the "off and on" loop that
+			// gets an account checkpointed. The idle watchdog below reconnects
+			// only when the stream is actually dead, always with the same cookies.
 			{
 				const cfg = global.GoatBot.config;
 				if (!cfg.restartListenMqtt) cfg.restartListenMqtt = {};
-				cfg.restartListenMqtt.enable = true;
-				cfg.restartListenMqtt.timeRestart = 3600000;
-				cfg.restartListenMqtt.delayAfterStopListening = 2000;
+				cfg.restartListenMqtt.enable = false;
 				cfg.autoRefreshFbstate = false;
 				cfg.fbstateRefreshMs = 0;
 				if (cfg.database) cfg.database.autoSyncWhenStart = false;
 				if (cfg.optionsFca) cfg.optionsFca.autoReconnect = false;
 			}
-			writeFileSync(global.client.dirConfig, JSON.stringify(global.GoatBot.config, null, 2));
-			writeFileSync(global.client.dirConfigCommands, JSON.stringify(global.GoatBot.configCommands, null, 2));
 
 			// Facebook can log the account out while MQTT still looks connected.
 			// Ask Facebook for the bot's own profile when MQTT has been quiet for
@@ -1212,7 +1208,12 @@ async function startBot(loginWithEmail) {
 			}
 			const sessionWatchdog = setInterval(() => {
 				if (Date.now() - lastMqttTrafficAt < SESSION_IDLE_PROBE_MS) return;
-				checkSessionLive(false);
+				// Probe at most once per idle window instead of every minute.
+				lastMqttTrafficAt = Date.now();
+				// The stream has been silent for 30 minutes: verify the session
+				// once, and if it is really dead reconnect the listener with the
+				// same cookies. This replaces the old hourly forced restart.
+				checkSessionLive(true);
 			}, 60 * 1000);
 			if (sessionWatchdog.unref) sessionWatchdog.unref();
 

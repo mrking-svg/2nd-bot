@@ -77,23 +77,32 @@ process.setMaxListeners(150);
 // heartbeat for index.js freeze detection (setInterval stops firing if the event loop is blocked)
 setInterval(() => send({ type: "HEARTBEAT" }), 15000).unref();
 
-// memory guard: restart cleanly before the host kills us (index.js passes the limit)
+// Memory guard: stay online. Canvas / ffmpeg / image buffers can push RSS up,
+// and the old guard answered that with process.exit(2). Every exit costs a
+// full Facebook login, so the account kept looking "off and on" and Facebook
+// started treating the logins as abuse. Trim the heap in place instead; the
+// host's own OOM killer remains the only hard stop.
 const RSS_LIMIT_MB = Number(process.env.ALIYA_RSS_LIMIT_MB) || 0;
 if (RSS_LIMIT_MB > 0) {
-	let over = 0;
-	let cleaning = false;
-	setInterval(async () => {
+	let warned = 0;
+	let lastLog = 0;
+	setInterval(() => {
 		const mb = process.memoryUsage().rss / 1048576;
-		if (mb > RSS_LIMIT_MB) {
-			over++;
-			console.warn(`[ALIYA_MEMORY] RSS ${Math.round(mb)}MB is above ${RSS_LIMIT_MB}MB (${over}/2)`);
-			if (over >= 2 && !cleaning) {
-				cleaning = true;
-				console.warn("[ALIYA_MEMORY] Memory limit reached. Cleaning temporary data and restarting fresh...");
-				process.exit(2);
-			}
+		if (mb <= RSS_LIMIT_MB) {
+			warned = 0;
+			return;
 		}
-		else over = 0;
+		warned++;
+		if (Date.now() - lastLog > 300000) {
+			lastLog = Date.now();
+			console.warn(`[ALIYA_MEMORY] RSS ${Math.round(mb)}MB (soft limit ${RSS_LIMIT_MB}MB) - trimming caches, staying online.`);
+		}
+		try { if (typeof global.gc === "function") global.gc(); } catch (e) { /* ignore */ }
+		try {
+			if (global.GoatBot && global.GoatBot.msgCache && global.GoatBot.msgCache.clear)
+				global.GoatBot.msgCache.clear();
+		}
+		catch (e) { /* ignore */ }
 	}, 30000).unref();
 }
 

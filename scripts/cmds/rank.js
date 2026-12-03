@@ -485,7 +485,7 @@ module.exports = {
 		},
 		category: "rank",
 		guide: {
-			en: "   {pn} — your rank card\n   {pn} @mention — someone else's card\n   {pn} <uid> — card by user ID\n   {pn} (reply) — card for the replied user"
+			en: "   {pn} — your rank card\n   {pn} @mention — someone else's card\n   {pn} <uid> — card by user ID\n   {pn} (reply) — card for the replied user\n   {pn} top — top rank leaderboard card\n   {pn} top 15 — top 15 leaderboard"
 		},
 		envConfig: {
 			deltaNext: 5
@@ -493,6 +493,10 @@ module.exports = {
 	},
 
 	onStart: async function ({ api, event, args, message, usersData }) {
+		const firstArg = String((args && args[0]) || "").toLowerCase();
+		if (/^(top|board|leaderboard|list|rank)$/.test(firstArg))
+			return require("./ranktop").onStart({ api, event, args: (args || []).slice(1), message, usersData });
+
 		const targetID = await resolveTarget(event, args);
 		if (!targetID)
 			return message.reply("× Error: Could not find the user.");
@@ -524,5 +528,20 @@ module.exports = {
 	makeRankCard,
 	expToLevel,
 	levelToExp,
-	getDeltaNext
+	getDeltaNext,
+	helpers: {
+		WIDTH,
+		HEIGHT,
+		createCanvas,
+		loadImage,
+		font,
+		roundRect,
+		fitText,
+		formatNumber,
+		formatCompact,
+		drawGlow,
+		drawPill,
+		getAvatarImage,
+		drawAvatar
+	}
 };

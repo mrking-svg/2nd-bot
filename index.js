@@ -513,7 +513,7 @@ async function startBot() {
 	console.log(" ╚═══════════════════════════════════════════════════════════╝\n");
 
 	try {
-		child = spawn(process.execPath, [`--max-old-space-size=${HEAP_MB}`, targetFile], {
+		child = spawn(process.execPath, [`--max-old-space-size=${HEAP_MB}`, "--expose-gc", targetFile], {
 			cwd: ROOT,
 			stdio: ["inherit", "inherit", "inherit", "ipc"],
 			shell: false,
