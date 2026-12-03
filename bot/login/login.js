@@ -769,6 +769,10 @@ async function startBot(loginWithEmail) {
 		clearTimeout(global.__aliyaReadyResetTimer);
 		global.__aliyaReadyResetTimer = null;
 	}
+	// A new login owns the socket. Drop the old listener-restart hook so a
+	// late MQTT error from the previous session cannot touch the new one.
+	global.__aliyaRestartListener = null;
+	global.__aliyaListenerRestarting = false;
 	console.log(colors.hex("#f5ab00")(createLine("START LOGGING IN", true)));
 	const currentVersion = require("../../package.json").version;
 	const tooOldVersion = (await axios.get("https://raw.githubusercontent.com/ntkhang03/Goat-Bot-V2-Storage/main/tooOldVersions.txt")).data || "0.0.0";
@@ -901,11 +905,15 @@ async function startBot(loginWithEmail) {
 			// fb-chat-api calls ws3.relogin() on ANY MQTT socket error. A full
 			// Facebook login there is destructive: it reuses the same cookies,
 			// Facebook rejects them ("deleted c_user/xs"), and the bot ends up
-			// half-started and silent. Transient drops are handled by the
-			// listener retry below, so keep this a deliberate no-op.
+			// half-started and silent. Reconnect the LISTENER only, with the
+			// same cookies. This is the main "bot silent after a few hours"
+			// path: the socket dies, fca asks for relogin, nobody listens.
 			api.ws3 = Object.assign({}, api.ws3 || {}, {
 				relogin: () => {
-					log.warn("MQTT", "Facebook requested a full relogin; ignored to protect the saved session.");
+					if (global.__aliyaListenerRestarting) return;
+					log.warn("MQTT", "Facebook requested a relogin; reconnecting the listener only.");
+					if (typeof global.__aliyaRestartListener === "function")
+						global.__aliyaRestartListener("mqtt-relogin", false);
 				}
 			});
 			global.GoatBot.botID = api.getCurrentUserID();
@@ -1200,6 +1208,12 @@ async function startBot(loginWithEmail) {
 				log.warn("LISTEN_MQTT", `Listener retry #${listenerRetryAttempt} in ${Math.round(delay / 1000)}s (${reason}).`);
 				global.__aliyaListenerRetryTimer = setTimeout(() => {
 					global.__aliyaListenerRetryTimer = null;
+					global.__aliyaListenerRestarting = true;
+					// Drop the dead callback so a late socket event cannot start
+					// a second listener after this one is created.
+					const deadKey = Object.keys(callbackListenTime).pop();
+					if (deadKey && callbackListenTime[deadKey])
+						callbackListenTime[deadKey] = () => { };
 					try { api.stopListening?.(); } catch (_e) { /* best effort */ }
 					try {
 						global.GoatBot.Listening = api.listenMqtt(createCallBackListen());
@@ -1209,10 +1223,14 @@ async function startBot(loginWithEmail) {
 						log.err("LISTEN_MQTT", "Failed to restart listener", err);
 						scheduleListenerRetry("restart failed");
 					}
+					finally {
+						global.__aliyaListenerRestarting = false;
+					}
 				}, delay);
 				if (typeof global.__aliyaListenerRetryTimer.unref === "function")
 					global.__aliyaListenerRetryTimer.unref();
 			}
+			global.__aliyaRestartListener = scheduleListenerRetry;
 			function markMqttReady() {
 				cancelListenerRetry();
 				if (mqttReadyOnce) return;
@@ -1471,6 +1489,7 @@ async function startBot(loginWithEmail) {
 						// after this controlled restart. Cancel it first.
 						cancelListenerRetry();
 						listenerRetryAttempt = 0;
+						global.__aliyaListenerRestarting = true;
 						await stopListening();
 						await sleep(restartDelay);
 						global.GoatBot.Listening = api.listenMqtt(createCallBackListen());
@@ -1479,6 +1498,9 @@ async function startBot(loginWithEmail) {
 					catch (e) {
 						log.err("LISTEN_MQTT", getText('login', 'restartListenMessageError'), e);
 						scheduleListenerRetry("keepalive restart failed");
+					}
+					finally {
+						global.__aliyaListenerRestarting = false;
 					}
 				}, restartListenMqtt.timeRestart);
 				global.intervalRestartListenMqtt = restart;
