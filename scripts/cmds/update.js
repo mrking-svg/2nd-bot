@@ -23,16 +23,28 @@ module.exports = {
 
     react("⌛️");
 
+    // `formatResult` used to be declared inside the try block and then used in
+    // catch, where it is out of scope. Any update failure therefore threw a
+    // second ReferenceError instead of showing the real error.
+    let updater;
     try {
-      delete require.cache[updaterPath];
-      const { checkForUpdates, formatResult } = require(updaterPath);
-      const result = await checkForUpdates();
-      react("✅️");
-      return message.reply({ body: formatResult(result) });
+      try { delete require.cache[require.resolve(updaterPath)]; } catch (_e) { /* ignore */ }
+      updater = require(updaterPath);
     }
     catch (err) {
       react("❌️");
-      return message.reply({ body: formatResult({ ok: false, error: err.message || String(err) }) });
+      return message.reply({ body: `❌ Update check failed: ${err.message || String(err)}` });
     }
+
+    let result;
+    try {
+      result = await updater.checkForUpdates();
+    }
+    catch (err) {
+      result = { ok: false, error: err.message || String(err) };
+    }
+
+    react(result && result.ok ? "✅️" : "❌️");
+    return message.reply({ body: updater.formatResult(result) });
   }
 };
