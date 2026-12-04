@@ -181,13 +181,16 @@ function runShell(api, event, commandText, label) {
 	child.stdout.on("data", data => { outputBuffer += data.toString(); resetInputWaitTimer(); });
 	child.stderr.on("data", data => { outputBuffer += data.toString(); resetInputWaitTimer(); });
 
+	const cleanupProc = () => {
+		for (const [key, val] of activeProcesses.entries()) if (val === procObj) activeProcesses.delete(key);
+	};
 	child.on("close", code => {
 		isFinished = true;
 		procObj.isFinished = true;
 		if (promptTimer) clearTimeout(promptTimer);
 		clearTimeout(timeoutTimer);
-		activeProcesses.delete(messageID);
-		api.setMessageReaction("✅", messageID, () => {}, true);
+		cleanupProc();
+		try { api.setMessageReaction("✅", messageID, () => {}, true); } catch (_) {}
 		const tail = timedOut ? `\n\nProcess timed out after ${PROCESS_TIMEOUT_MS / 60000} minutes.` : "";
 		if (outputBuffer.trim() || !promptSent)
 			sendOutputMessage(outputBuffer || `Process completed with exit code ${code}.`, true);
@@ -334,6 +337,7 @@ module.exports = {
 			if (!target) return api.sendMessage({ body: `Usage: ${p}shell kill <id|pid>. Use ${p}shell jobs to list them.` }, threadID, messageID);
 			try { target.child.kill("SIGKILL"); } catch (e) { /* already gone */ }
 			target.isFinished = true;
+			for (const [k, val] of activeProcesses.entries()) if (val === target) activeProcesses.delete(k);
 			return api.sendMessage({ body: `Process #${target.id} terminated.` }, threadID, messageID);
 		}
 
@@ -446,12 +450,14 @@ module.exports = {
 		if (["kill", "exit", "^C"].includes(input.toLowerCase())) {
 			try { procData.child.kill("SIGKILL"); } catch (e) { /* already gone */ }
 			procData.isFinished = true;
-			activeProcesses.delete(Reply.messageID);
+			for (const [key, val] of activeProcesses.entries()) if (val === procData) activeProcesses.delete(key);
 			return api.sendMessage({ body: `Process #${procData.id} terminated.` }, threadID, messageID);
 		}
 
 		try {
 			api.setMessageReaction("⌨️", messageID, () => {}, true);
+			if (!procData.child.stdin || procData.child.stdin.destroyed)
+				return api.sendMessage({ body: "Process stdin is not available." }, threadID, messageID);
 			procData.child.stdin.write(input + "\n");
 		}
 		catch (err) {

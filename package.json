@@ -4,7 +4,7 @@
   "description": "Messenger bot — Aliya Official V4",
   "main": "index.js",
   "engines": {
-    "node": ">=20 <27",
+    "node": "26.13.1",
     "npm": ">=9"
   },
   "dependencies": {
