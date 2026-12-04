@@ -147,7 +147,7 @@ function buildAPI(globalOptions, html, jar, diagnostics = {}) {
 
     try {
         const endpointMatch = html.match(/"endpoint":"([^"]+)"/);
-        if (endpointMatch.input.includes("601051028565049")) {
+        if (endpointMatch && endpointMatch.input.includes("601051028565049")) {
           console.log("[Aliya Official] Facebook flagged this account as automated. Using the safer login path.");
           ditconmemay = true;
         }
