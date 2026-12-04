@@ -1,13 +1,14 @@
-const { spawn } = require("child_process");
+const { spawn, execSync } = require("child_process");
 const fs = require("fs");
 const path = require("path");
 
-const YTDLP = process.env.YTDLP_BIN || "yt-dlp";
-const FFMPEG = process.env.FFMPEG_PATH || "ffmpeg";
 const CACHE_DIR = path.join(__dirname, "cache");
 const MAX_RESULTS = 6;
 const DOWNLOAD_TIMEOUT_MS = 180000;
 const SEARCH_TIMEOUT_MS = 45000;
+
+let resolvedYtdlp = null;
+let resolvedFfmpeg = null;
 
 function ensureCacheDir() {
   if (!fs.existsSync(CACHE_DIR)) fs.mkdirSync(CACHE_DIR, { recursive: true });
@@ -37,6 +38,65 @@ function formatDuration(seconds) {
   return h ? `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}` : `${m}:${String(s).padStart(2, "0")}`;
 }
 
+function existsExecutable(p) {
+  try { return !!p && fs.existsSync(p); } catch (_) { return false; }
+}
+
+function which(name) {
+  try {
+    const cmd = process.platform === "win32" ? `where ${name}` : `command -v ${name}`;
+    const out = execSync(cmd, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 5000 })
+      .trim().split(/\r?\n/).map(s => s.trim()).find(Boolean);
+    return out || null;
+  } catch (_) {
+    return null;
+  }
+}
+
+function getFfmpegLocation() {
+  if (resolvedFfmpeg !== null) return resolvedFfmpeg;
+  const env = process.env.FFMPEG_PATH || process.env.FFMPEG_BIN;
+  if (env && existsExecutable(env)) return (resolvedFfmpeg = env);
+  try {
+    const ffmpegStatic = require("ffmpeg-static");
+    if (existsExecutable(ffmpegStatic)) return (resolvedFfmpeg = ffmpegStatic);
+  } catch (_) {}
+  const found = which("ffmpeg");
+  if (found) return (resolvedFfmpeg = found);
+  const common = [
+    "/data/data/com.termux/files/usr/bin/ffmpeg",
+    "/usr/bin/ffmpeg",
+    "/usr/local/bin/ffmpeg"
+  ];
+  for (const c of common) if (existsExecutable(c)) return (resolvedFfmpeg = c);
+  resolvedFfmpeg = "ffmpeg";
+  return resolvedFfmpeg;
+}
+
+function getYtdlpCandidates() {
+  const candidates = [];
+  const add = (cmd, prefix = []) => {
+    const key = `${cmd}:::${prefix.join("\u0001")}`;
+    if (!candidates.some(c => `${c.cmd}:::${c.prefix.join("\u0001")}` === key))
+      candidates.push({ cmd, prefix });
+  };
+  if (process.env.YTDLP_BIN) add(process.env.YTDLP_BIN);
+  add("yt-dlp");
+  add("/data/data/com.termux/files/usr/bin/yt-dlp");
+  add("/usr/local/bin/yt-dlp");
+  add("/usr/bin/yt-dlp");
+  const py3 = which("python3") || "python3";
+  const py = which("python") || "python";
+  add(py3, ["-m", "yt_dlp"]);
+  add(py, ["-m", "yt_dlp"]);
+  return candidates;
+}
+
+function isMissingBinaryError(err) {
+  const msg = String(err && err.message || err || "");
+  return /ENOENT|not found|Could not start|No such file/i.test(msg);
+}
+
 function runProcess(cmd, args, { timeoutMs = 60000 } = {}) {
   return new Promise((resolve, reject) => {
     const child = spawn(cmd, args, { stdio: ["ignore", "pipe", "pipe"] });
@@ -47,7 +107,7 @@ function runProcess(cmd, args, { timeoutMs = 60000 } = {}) {
       if (settled) return;
       settled = true;
       try { child.kill("SIGKILL"); } catch (_) {}
-      reject(new Error(`${cmd} timed out after ${Math.round(timeoutMs / 1000)}s`));
+      reject(new Error(`${path.basename(String(cmd))} timed out after ${Math.round(timeoutMs / 1000)}s`));
     }, timeoutMs);
 
     child.stdout.on("data", chunk => { stdout += chunk.toString(); });
@@ -71,8 +131,32 @@ function runProcess(cmd, args, { timeoutMs = 60000 } = {}) {
   });
 }
 
+async function runYtdlp(args, opts) {
+  const candidates = getYtdlpCandidates();
+  const ordered = [];
+  if (resolvedYtdlp) ordered.push(resolvedYtdlp);
+  for (const c of candidates) {
+    if (!resolvedYtdlp || c.cmd !== resolvedYtdlp.cmd || c.prefix.join("\u0001") !== resolvedYtdlp.prefix.join("\u0001"))
+      ordered.push(c);
+  }
+
+  let lastErr;
+  for (const c of ordered) {
+    try {
+      const res = await runProcess(c.cmd, [...c.prefix, ...args], opts);
+      resolvedYtdlp = c;
+      return res;
+    } catch (e) {
+      lastErr = e;
+      if (isMissingBinaryError(e)) continue;
+      throw e;
+    }
+  }
+  throw lastErr || new Error("yt-dlp is not installed or not found in PATH.");
+}
+
 async function searchYouTube(query, limit = MAX_RESULTS) {
-  const { stdout } = await runProcess(YTDLP, [
+  const { stdout } = await runYtdlp([
     "--flat-playlist",
     "--dump-single-json",
     "--no-warnings",
@@ -116,14 +200,14 @@ async function downloadMp3(url, titleHint) {
   const outBase = path.join(CACHE_DIR, `sing3_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`);
   const outputTemplate = `${outBase}_%(id)s.%(ext)s`;
   const startedAt = Date.now();
+  const ffmpeg = getFfmpegLocation();
 
-  await runProcess(YTDLP, [
+  const args = [
     "--no-playlist",
     "-f", "bestaudio[ext=m4a]/bestaudio/best",
     "--extract-audio",
     "--audio-format", "mp3",
     "--audio-quality", "0",
-    "--ffmpeg-location", FFMPEG,
     "--no-warnings",
     "--no-progress",
     "--newline",
@@ -133,7 +217,14 @@ async function downloadMp3(url, titleHint) {
     "--force-overwrites",
     "-o", outputTemplate,
     url
-  ], { timeoutMs: DOWNLOAD_TIMEOUT_MS });
+  ];
+  if (ffmpeg) {
+    // yt-dlp accepts --ffmpeg-location as dir or executable
+    const ffmpegLoc = fs.existsSync(ffmpeg) && fs.statSync(ffmpeg).isFile() ? path.dirname(ffmpeg) : ffmpeg;
+    args.splice(args.indexOf(url), 0, "--ffmpeg-location", ffmpegLoc);
+  }
+
+  await runYtdlp(args, { timeoutMs: DOWNLOAD_TIMEOUT_MS });
 
   const filePath = findDownloadedMp3(CACHE_DIR, startedAt);
   if (!filePath) throw new Error("MP3 file was not created.");
@@ -153,7 +244,7 @@ module.exports = {
   config: {
     name: "sing3",
     aliases: ["s3", "ytmp3"],
-    version: "2.0.0",
+    version: "2.1.0",
     author: "0xMr_King x ┃ Tanin Islam",
     countDown: 5,
     role: 0,
@@ -166,7 +257,7 @@ module.exports = {
   onStart: async function ({ api, event, args, message }) {
     const query = args.join(" ").trim();
     if (!query)
-      return message.reply("Please provide a song name or YouTube URL. Example: (sing3 never gonna give you up");
+      return message.reply("Please provide a song name or YouTube URL. Example: (sing3 Kalyani");
 
     ensureCacheDir();
     react(api, "🎵", event.messageID);
@@ -202,7 +293,10 @@ module.exports = {
       react(api, "❌", event.messageID);
       if (filePath) cleanupFile(filePath);
       const reason = String(err && err.message || err || "Unknown error").slice(0, 300);
-      return message.reply(`Could not download MP3 audio.\n${reason}`);
+      const hint = isMissingBinaryError(err)
+        ? "\nyt-dlp/ffmpeg is missing on this host. Install yt-dlp and ffmpeg, or set YTDLP_BIN/FFMPEG_PATH."
+        : "";
+      return message.reply(`Could not download MP3 audio.\n${reason}${hint}`);
     }
   }
 };
