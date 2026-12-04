@@ -1263,82 +1263,23 @@ async function startBot(loginWithEmail) {
 			console.log(`\x1b[1m\x1b[33m${("COPYRIGHT:")}\x1b[0m\x1b[1m\x1b[37m \x1b[0m\x1b[1m\x1b[36m${("ALIYA OFFICIAL V4 | Made by 0xMr_King x ┃ Tanin Islam")}\x1b[0m`);
 			logColor("#f5ab00", character);
 			global.GoatBot.config.adminBot = adminBot;
-			// Session-protection flags. Cookie refresh and scheduled listener
-			// churn stay OFF: stopping a healthy MQTT socket every hour forces a
-			// fresh Facebook login, which is exactly the "off and on" loop that
-			// gets an account checkpointed. The idle watchdog below reconnects
-			// only when the stream is actually dead, always with the same cookies.
+			// Session protection: no cookie refresh loop, no profile API probe.
+			// The listener reports its own socket death (error OR clean close) and
+			// the bot reconnects it with the same cookies. An hourly listener-only
+			// refresh is kept as a safety net for half-open sockets; it never
+			// performs a second Facebook login.
 			{
 				const cfg = global.GoatBot.config;
 				if (!cfg.restartListenMqtt) cfg.restartListenMqtt = {};
-				cfg.restartListenMqtt.enable = false;
+				cfg.restartListenMqtt.enable = true;
+				if (!(Number(cfg.restartListenMqtt.timeRestart) > 0))
+					cfg.restartListenMqtt.timeRestart = 3600000;
 				cfg.autoRefreshFbstate = false;
 				cfg.fbstateRefreshMs = 0;
 				if (cfg.database) cfg.database.autoSyncWhenStart = false;
 				if (cfg.optionsFca) cfg.optionsFca.autoReconnect = false;
 			}
-
-			// Facebook can log the account out while MQTT still looks connected.
-			// Ask Facebook for the bot's own profile when MQTT has been quiet for
-			// a long time through the same session the bot uses. Two consecutive
-			// failures refresh the listener instead of keeping a "live" bot that
-			// can neither receive nor send anything.
-			let sessionCheckBusy = false;
-			let sessionMisses = 0;
-			let sessionRecheckTimer = null;
-			// A 5-minute profile API probe was itself hitting Facebook's rate
-			// limiter on otherwise healthy sessions. Only check the account when
-			// MQTT has been quiet for a long time (idle sessions may still be dead).
 			let lastMqttTrafficAt = Date.now();
-			const SESSION_IDLE_PROBE_MS = 30 * 60 * 1000;
-			async function checkSessionLive(stopWatchdog) {
-				if (sessionCheckBusy) return;
-				sessionCheckBusy = true;
-				let dead = false;
-				let detail = "";
-				try {
-					const botID = api.getCurrentUserID && api.getCurrentUserID();
-					const info = botID && await api.getUserInfo(botID);
-					if (!info || !info[botID] || !info[botID].name) {
-						dead = true;
-						detail = "empty profile response";
-					}
-				}
-				catch (err) {
-					dead = true;
-					detail = String((err && (err.message || err.error)) || err || "").slice(0, 160);
-				}
-				finally { sessionCheckBusy = false; }
-
-				if (!dead) {
-					sessionMisses = 0;
-					if (sessionRecheckTimer) { clearTimeout(sessionRecheckTimer); sessionRecheckTimer = null; }
-					return;
-				}
-				sessionMisses++;
-				log.warn("SESSION", `Session check failed (${sessionMisses}/2): ${detail}`);
-				if (sessionMisses < 2) {
-					if (sessionRecheckTimer) clearTimeout(sessionRecheckTimer);
-					sessionRecheckTimer = setTimeout(() => checkSessionLive(true), 60 * 1000);
-					if (sessionRecheckTimer.unref) sessionRecheckTimer.unref();
-					return;
-				}
-				log.err("SESSION", "Facebook session check failed twice. Keeping the bot online and retrying later instead of shutting down.");
-				global.statusAccountBot = "can't login";
-				sessionMisses = 0;
-				if (stopWatchdog) scheduleListenerRetry("session-check-failed", true);
-				return;
-			}
-			const sessionWatchdog = setInterval(() => {
-				if (Date.now() - lastMqttTrafficAt < SESSION_IDLE_PROBE_MS) return;
-				// Probe at most once per idle window instead of every minute.
-				lastMqttTrafficAt = Date.now();
-				// The stream has been silent for 30 minutes: verify the session
-				// once, and if it is really dead reconnect the listener with the
-				// same cookies. This replaces the old hourly forced restart.
-				checkSessionLive(true);
-			}, 60 * 1000);
-			if (sessionWatchdog.unref) sessionWatchdog.unref();
 
 			// ——————————————————————————————————————————————————— //
 			const { restartListenMqtt } = global.GoatBot.config;
