@@ -303,6 +303,26 @@ function sameAppState(a, b) {
 	}
 }
 
+// Facebook's xs cookie carries an expiry stamp that grows with each rotation.
+// The newest state wins: a deploy-reset account.txt must be replaced by the
+// rotated copy, but a freshly pasted state must never be overwritten by an
+// older saved one.
+function stateStamp(state) {
+	try {
+		const raw = typeof state === "string" ? JSON.parse(state || "[]") : state;
+		const cookies = Array.isArray(raw) ? raw : (raw && raw.cookies) || [];
+		const hit = cookies.find(c => c && c.key === "xs");
+		if (!hit || hit.value == null) return 0;
+		let value = String(hit.value);
+		try { value = decodeURIComponent(value); } catch (_e) { /* keep raw */ }
+		const numbers = value.match(/\d{9,}/g);
+		return numbers ? Math.max(...numbers.map(Number)) : 0;
+	}
+	catch (_) {
+		return 0;
+	}
+}
+
 // Every write the bot itself makes to account.txt goes through here. We keep
 // the exact raw content so the file watcher can recognise self-writes even if
 // mtime was changed later by a deploy/sync.
@@ -998,7 +1018,7 @@ async function startBot(loginWithEmail) {
 						// would silently rotate accounts, which is forbidden.
 						const currentId = backup.userIdOf(currentRaw);
 						const sameAccount = currentId && currentId === backup.userIdOf(backupRaw);
-						if (backupRaw && backupRaw !== currentRaw && backup.isValidState(backupRaw) && sameAccount) {
+						if (stateStamp(backupRaw) > stateStamp(currentRaw) && backup.isValidState(backupRaw) && sameAccount) {
 							writeFileSync(dirAccount, backupRaw);
 							latestChangeContentAccount = fs.statSync(dirAccount).mtimeMs;
 							global.__aliyaStartBusy = false;

@@ -76,6 +76,18 @@ function sameCookies(a, b) {
         return true;
 }
 
+// The xs cookie carries an expiry stamp that grows on each rotation. Only a
+// genuinely newer saved session may replace the local one; otherwise a fresh
+// appState pasted before a restart would be overwritten by an older copy.
+function xsStamp(state) {
+        const hit = (Array.isArray(state) ? state : []).find(item => item && item.key === "xs");
+        if (!hit || hit.value == null) return 0;
+        let value = String(hit.value);
+        try { value = decodeURIComponent(value); } catch (_e) { /* keep raw */ }
+        const numbers = value.match(/\d{9,}/g);
+        return numbers ? Math.max(...numbers.map(Number)) : 0;
+}
+
 function withTimeout(promise, ms) {
         return Promise.race([
                 promise,
@@ -155,6 +167,12 @@ async function recoverLocal(accountFile, localRaw) {
                 return false;
         }
         if (sameCookies(localState, remote.state)) return false;
+        const localStamp = xsStamp(localState);
+        const remoteStamp = xsStamp(remote.state);
+        if (localStamp && remoteStamp && remoteStamp <= localStamp) {
+                console.warn("[SESSION_STORE] Local session is newer than the saved copy; keeping account.txt.");
+                return false;
+        }
         fs.writeFileSync(accountFile, JSON.stringify(remote.state, null, 2));
         try { require("./stateBackup").save(remote.state); } catch (_e) { /* backup is best effort */ }
         return true;
