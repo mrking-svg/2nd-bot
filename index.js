@@ -79,7 +79,7 @@ const QUICK_RESTART_MS = envMs("ALIYA_QUICK_RESTART_MS", 1000);
 const BASE_BACKOFF_MS = envMs("ALIYA_BASE_BACKOFF_MS", 2000);
 const MAX_BACKOFF_MS = envMs("ALIYA_MAX_BACKOFF_MS", 300000);
 const STABLE_AFTER_MS = envMs("ALIYA_STABLE_AFTER_MS", 120000);
-const HEARTBEAT_TIMEOUT_MS = envMs("ALIYA_HEARTBEAT_TIMEOUT_MS", 120000);
+const HEARTBEAT_TIMEOUT_MS = envMs("ALIYA_HEARTBEAT_TIMEOUT_MS", 300000);
 // A child that is alive but never sends READY is stuck in login/loading. Kill it
 // instead of leaving the server in "starting" forever.
 const STARTUP_TIMEOUT_MS = envMs("ALIYA_STARTUP_TIMEOUT_MS", 6 * 60 * 1000);
@@ -119,6 +119,7 @@ let stateReloads = 0;
 let totalCrashes = 0;
 let ready = false;               // the running child logged in and finished loading
 let gotHeartbeat = false;
+let startupSlowLogged = false;   // warn once when login/listener is slow, never kill it for that
 let lastHeartbeat = 0;
 let lastTick = Date.now();
 let lastOfflineReason = "";
@@ -503,6 +504,7 @@ async function startBot() {
 	launchCount++;
 	ready = false;
 	gotHeartbeat = false;
+	startupSlowLogged = false;
 	lastHeartbeat = Date.now();
 	console.log("\n" + BANNER);
 	console.log(" ╔═══════════════════════════════════════════════════════════╗");
@@ -730,14 +732,17 @@ setInterval(() => {
 	}
 }, FREEZE_CHECK_MS);
 
-// Login/loading hang: the process is alive and sends heartbeats but never said READY.
-// Kill it so recovery can restart the same single account instead of hanging forever.
+// Slow login / listener: warn, but NEVER kill a live process for it.
+// Killing a child that is still retrying creates a brand-new Facebook login
+// every few minutes, which is exactly what gets an ID checkpointed. The bot's
+// own login + listener backoff already decides when to retry; the supervisor
+// only restarts a process that actually died or froze.
 setInterval(() => {
 	if (!isChildRunning() || ready || shuttingDown) return;
 	if (Date.now() - childStartedAt < STARTUP_TIMEOUT_MS) return;
-	log("STARTUP_TIMEOUT", `No READY after ${Math.round(STARTUP_TIMEOUT_MS / 1000)}s. Killing this login attempt...`);
-	lastHeartbeat = Date.now();
-	try { child.kill("SIGKILL"); } catch (e) { /* ignore */ }
+	if (startupSlowLogged) return;
+	startupSlowLogged = true;
+	log("STARTUP_SLOW", "Login/listener is still retrying. Keeping this process alive instead of forcing another Facebook login.");
 }, Math.max(200, Math.min(FREEZE_CHECK_MS, 30000)));
 
 // A status line in the logs every 10 minutes.
