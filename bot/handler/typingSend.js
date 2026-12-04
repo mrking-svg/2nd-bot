@@ -26,7 +26,7 @@ function wrap(api) {
 	// A burst of replies is what triggers Facebook's 1357001 rate limit.
 	// Reserve a slot for every outgoing message so concurrent commands cannot
 	// fire at the same second. The queue is in-process and only delays sends.
-	const SEND_GAP_MS = 3000;
+	const SEND_GAP_MS = Math.max(1000, Number(process.env.ALIYA_SEND_GAP_MS) || 3000);
 	// Do not let a busy group build an unlimited reply queue. A 60s backlog is
 	// already 30 messages; beyond that the reply is dropped so the account is
 	// not hammered and the process cannot run out of memory.
@@ -128,6 +128,42 @@ function wrap(api) {
 		try { return run(); }
 		catch (err) { stop(); throw err; }
 	};
+
+	// Reactions are a second GraphQL send. Commands react on nearly every
+	// message, so leaving them unthrottled doubled the request rate that
+	// triggers 1357001. Gate them with the same block and a light gap.
+	if (typeof api.setMessageReaction === "function" && !api.__aliyaReactionWrapped) {
+		const originalReact = api.setMessageReaction.bind(api);
+		api.__aliyaReactionWrapped = true;
+		const REACTION_GAP_MS = Math.max(300, Number(process.env.ALIYA_REACTION_GAP_MS) || 1200);
+		api.setMessageReaction = function (emoji, messageID, callback, forceCustom) {
+			const blockedUntil = Number(global.__aliyaSendBlockedUntil || 0);
+			if (blockedUntil > Date.now()) {
+				if (typeof callback === "function") {
+					try { callback(new Error("Facebook temporarily blocked sending.")); } catch (_e) { /* ignore */ }
+				}
+				return;
+			}
+			const now = Date.now();
+			const at = Math.max(now, Number(global.__aliyaNextReactionAt) || 0);
+			global.__aliyaNextReactionAt = at + REACTION_GAP_MS;
+			const delay = at - now;
+			if (delay <= 0) return originalReact(emoji, messageID, callback, forceCustom);
+			if (typeof callback === "function") {
+				setTimeout(() => {
+					try { originalReact(emoji, messageID, callback, forceCustom); }
+					catch (err) { try { callback(err); } catch (_e) { /* ignore */ } }
+				}, delay);
+				return;
+			}
+			return new Promise((resolve, reject) => {
+				setTimeout(() => {
+					try { Promise.resolve(originalReact(emoji, messageID, undefined, forceCustom)).then(resolve, reject); }
+					catch (err) { reject(err); }
+				}, delay);
+			});
+		};
+	}
 
 	return api;
 }

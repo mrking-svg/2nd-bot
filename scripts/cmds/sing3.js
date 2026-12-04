@@ -1,17 +1,28 @@
-const { spawn, execSync } = require("child_process");
+const { spawn, execFileSync } = require("child_process");
 const fs = require("fs");
 const path = require("path");
+const https = require("https");
 
-const CACHE_DIR = path.join(__dirname, "cache");
+const CACHE_ROOT = path.join(__dirname, "cache");
+const BIN_DIR = path.join(CACHE_ROOT, "bin");
 const MAX_RESULTS = 6;
-const DOWNLOAD_TIMEOUT_MS = 180000;
 const SEARCH_TIMEOUT_MS = 45000;
+const DOWNLOAD_TIMEOUT_MS = 240000;
+// Messenger rejects attachments above ~25 MB. Stop a little earlier and tell
+// the user instead of uploading a file Facebook will refuse.
+const MAX_FILE_BYTES = 24 * 1024 * 1024;
+const YTDLP_URL = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp";
 
 let resolvedYtdlp = null;
-let resolvedFfmpeg = null;
+let resolvedFfmpeg;
+let ytdlpSetupPromise = null;
 
-function ensureCacheDir() {
-  if (!fs.existsSync(CACHE_DIR)) fs.mkdirSync(CACHE_DIR, { recursive: true });
+function ensureDir(dir) {
+  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+}
+
+function isFile(p) {
+  try { return !!p && fs.statSync(p).isFile(); } catch (_) { return false; }
 }
 
 function react(api, emoji, messageID) {
@@ -38,15 +49,13 @@ function formatDuration(seconds) {
   return h ? `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}` : `${m}:${String(s).padStart(2, "0")}`;
 }
 
-function existsExecutable(p) {
-  try { return !!p && fs.existsSync(p); } catch (_) { return false; }
-}
-
 function which(name) {
   try {
-    const cmd = process.platform === "win32" ? `where ${name}` : `command -v ${name}`;
-    const out = execSync(cmd, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 5000 })
-      .trim().split(/\r?\n/).map(s => s.trim()).find(Boolean);
+    const out = execFileSync(process.platform === "win32" ? "where" : "which", [name], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+      timeout: 5000
+    }).trim().split(/\r?\n/).map(s => s.trim()).find(Boolean);
     return out || null;
   } catch (_) {
     return null;
@@ -54,47 +63,86 @@ function which(name) {
 }
 
 function getFfmpegLocation() {
-  if (resolvedFfmpeg !== null) return resolvedFfmpeg;
-  const env = process.env.FFMPEG_PATH || process.env.FFMPEG_BIN;
-  if (env && existsExecutable(env)) return (resolvedFfmpeg = env);
-  try {
-    const ffmpegStatic = require("ffmpeg-static");
-    if (existsExecutable(ffmpegStatic)) return (resolvedFfmpeg = ffmpegStatic);
-  } catch (_) {}
-  const found = which("ffmpeg");
-  if (found) return (resolvedFfmpeg = found);
-  const common = [
-    "/data/data/com.termux/files/usr/bin/ffmpeg",
-    "/usr/bin/ffmpeg",
-    "/usr/local/bin/ffmpeg"
-  ];
-  for (const c of common) if (existsExecutable(c)) return (resolvedFfmpeg = c);
-  resolvedFfmpeg = "ffmpeg";
+  if (resolvedFfmpeg !== undefined) return resolvedFfmpeg;
+  const candidates = [process.env.FFMPEG_PATH, process.env.FFMPEG_BIN];
+  try { candidates.push(require("ffmpeg-static")); } catch (_) {}
+  candidates.push(which("ffmpeg"));
+  if (process.platform !== "win32") {
+    candidates.push("/usr/bin/ffmpeg", "/usr/local/bin/ffmpeg", "/opt/homebrew/bin/ffmpeg",
+      "/data/data/com.termux/files/usr/bin/ffmpeg");
+  }
+  resolvedFfmpeg = candidates.find(isFile) || null;
   return resolvedFfmpeg;
 }
 
-function getYtdlpCandidates() {
-  const candidates = [];
-  const add = (cmd, prefix = []) => {
-    const key = `${cmd}:::${prefix.join("\u0001")}`;
-    if (!candidates.some(c => `${c.cmd}:::${c.prefix.join("\u0001")}` === key))
-      candidates.push({ cmd, prefix });
-  };
-  if (process.env.YTDLP_BIN) add(process.env.YTDLP_BIN);
-  add("yt-dlp");
-  add("/data/data/com.termux/files/usr/bin/yt-dlp");
-  add("/usr/local/bin/yt-dlp");
-  add("/usr/bin/yt-dlp");
-  const py3 = which("python3") || "python3";
-  const py = which("python") || "python";
-  add(py3, ["-m", "yt_dlp"]);
-  add(py, ["-m", "yt_dlp"]);
-  return candidates;
+function downloadFile(url, dest, redirects = 0) {
+  return new Promise((resolve, reject) => {
+    if (redirects > 5) return reject(new Error("Too many redirects while downloading yt-dlp"));
+    const req = https.get(url, { timeout: 60000, headers: { "User-Agent": "aliya-bot" } }, res => {
+      if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+        res.resume();
+        return resolve(downloadFile(new URL(res.headers.location, url).toString(), dest, redirects + 1));
+      }
+      if (res.statusCode !== 200) {
+        res.resume();
+        return reject(new Error(`Download failed with HTTP ${res.statusCode}`));
+      }
+      const tmp = `${dest}.part`;
+      const out = fs.createWriteStream(tmp);
+      res.pipe(out);
+      out.on("finish", () => out.close(() => {
+        try {
+          fs.renameSync(tmp, dest);
+          resolve(dest);
+        } catch (e) { reject(e); }
+      }));
+      out.on("error", reject);
+      res.on("error", reject);
+    });
+    req.on("timeout", () => req.destroy(new Error("Timed out downloading yt-dlp")));
+    req.on("error", reject);
+  });
+}
+
+async function installYtdlp() {
+  ensureDir(BIN_DIR);
+  const target = path.join(BIN_DIR, process.platform === "win32" ? "yt-dlp.exe" : "yt-dlp");
+  if (isFile(target) && fs.statSync(target).size > 1024 * 1024) return target;
+  await downloadFile(YTDLP_URL, target);
+  if (process.platform !== "win32") fs.chmodSync(target, 0o755);
+  if (!isFile(target) || fs.statSync(target).size < 1024 * 1024)
+    throw new Error("yt-dlp download was incomplete");
+  return target;
+}
+
+// yt-dlp is not preinstalled on Render unless the build command installs it.
+// Resolve it once, and if it is missing, download the standalone binary into
+// the bot's own cache so `sing3` works without any build step.
+function ensureYtdlp() {
+  if (resolvedYtdlp) return Promise.resolve(resolvedYtdlp);
+  if (ytdlpSetupPromise) return ytdlpSetupPromise;
+  ytdlpSetupPromise = (async () => {
+    const bundled = path.join(BIN_DIR, process.platform === "win32" ? "yt-dlp.exe" : "yt-dlp");
+    const envBin = process.env.YTDLP_BIN;
+    if (envBin && isFile(envBin)) return (resolvedYtdlp = { cmd: envBin, prefix: [] });
+    if (isFile(bundled)) return (resolvedYtdlp = { cmd: bundled, prefix: [] });
+    const found = which("yt-dlp");
+    if (found) return (resolvedYtdlp = { cmd: found, prefix: [] });
+    const py = which("python3") || which("python");
+    if (py) {
+      try {
+        execFileSync(py, ["-m", "yt_dlp", "--version"], { stdio: "ignore", timeout: 10000 });
+        return (resolvedYtdlp = { cmd: py, prefix: ["-m", "yt_dlp"] });
+      } catch (_) { /* module not installed */ }
+    }
+    const downloaded = await installYtdlp();
+    return (resolvedYtdlp = { cmd: downloaded, prefix: [] });
+  })();
+  return ytdlpSetupPromise.finally(() => { ytdlpSetupPromise = null; });
 }
 
 function isMissingBinaryError(err) {
-  const msg = String(err && err.message || err || "");
-  return /ENOENT|not found|Could not start|No such file/i.test(msg);
+  return /ENOENT|not found|Could not start|No such file/i.test(String(err && err.message || err || ""));
 }
 
 function runProcess(cmd, args, { timeoutMs = 60000 } = {}) {
@@ -131,35 +179,46 @@ function runProcess(cmd, args, { timeoutMs = 60000 } = {}) {
   });
 }
 
-async function runYtdlp(args, opts) {
-  const candidates = getYtdlpCandidates();
-  const ordered = [];
-  if (resolvedYtdlp) ordered.push(resolvedYtdlp);
-  for (const c of candidates) {
-    if (!resolvedYtdlp || c.cmd !== resolvedYtdlp.cmd || c.prefix.join("\u0001") !== resolvedYtdlp.prefix.join("\u0001"))
-      ordered.push(c);
-  }
+function commonArgs() {
+  const args = [
+    "--no-warnings",
+    "--no-progress",
+    "--newline",
+    "--retries", "5",
+    "--fragment-retries", "5",
+    "--socket-timeout", "30",
+    "--no-check-certificate",
+    "--force-ipv4",
+    "--geo-bypass"
+  ];
+  // Datacenter IPs (Render) are often asked to "confirm you're not a bot".
+  // These clients keep YouTube working without an account in most cases and
+  // can be overridden with YTDLP_EXTRACTOR_ARGS.
+  const extractorArgs = process.env.YTDLP_EXTRACTOR_ARGS || "youtube:player_client=android,web_safari,web";
+  if (extractorArgs) args.push("--extractor-args", extractorArgs);
+  const cookies = process.env.YTDLP_COOKIES;
+  if (cookies && isFile(cookies)) args.push("--cookies", cookies);
+  return args;
+}
 
-  let lastErr;
-  for (const c of ordered) {
-    try {
-      const res = await runProcess(c.cmd, [...c.prefix, ...args], opts);
-      resolvedYtdlp = c;
-      return res;
-    } catch (e) {
-      lastErr = e;
-      if (isMissingBinaryError(e)) continue;
-      throw e;
-    }
+async function runYtdlp(args, opts) {
+  const resolved = await ensureYtdlp();
+  try {
+    return await runProcess(resolved.cmd, [...resolved.prefix, ...args], opts);
+  } catch (err) {
+    if (!isMissingBinaryError(err)) throw err;
+    // The cached binary disappeared (fresh container); reinstall once.
+    resolvedYtdlp = null;
+    const again = await ensureYtdlp();
+    return runProcess(again.cmd, [...again.prefix, ...args], opts);
   }
-  throw lastErr || new Error("yt-dlp is not installed or not found in PATH.");
 }
 
 async function searchYouTube(query, limit = MAX_RESULTS) {
   const { stdout } = await runYtdlp([
+    ...commonArgs(),
     "--flat-playlist",
     "--dump-single-json",
-    "--no-warnings",
     `ytsearch${Math.min(20, Math.max(1, limit))}:${query}`
   ], { timeoutMs: SEARCH_TIMEOUT_MS });
 
@@ -181,62 +240,74 @@ async function searchYouTube(query, limit = MAX_RESULTS) {
   }).filter(item => item.url);
 }
 
-function findDownloadedMp3(dir, startedAt) {
-  const files = fs.readdirSync(dir)
-    .filter(name => name.toLowerCase().endsWith(".mp3"))
-    .map(name => {
-      const full = path.join(dir, name);
-      const stat = fs.statSync(full);
-      return { full, mtimeMs: stat.mtimeMs, size: stat.size };
-    })
-    .filter(f => f.mtimeMs >= startedAt - 2000 && f.size > 1024)
-    .sort((a, b) => b.mtimeMs - a.mtimeMs);
-  return files[0] ? files[0].full : null;
+function findOutput(dir) {
+  try {
+    return fs.readdirSync(dir)
+      .filter(name => !name.endsWith(".part") && !name.endsWith(".ytdl"))
+      .map(name => {
+        const full = path.join(dir, name);
+        const stat = fs.statSync(full);
+        return { full, size: stat.size, mtimeMs: stat.mtimeMs };
+      })
+      .filter(f => f.size > 2048)
+      .sort((a, b) => b.mtimeMs - a.mtimeMs)[0] || null;
+  } catch (_) {
+    return null;
+  }
 }
 
-async function downloadMp3(url, titleHint) {
-  ensureCacheDir();
-  const safeName = cleanFilePart(titleHint);
-  const outBase = path.join(CACHE_DIR, `sing3_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`);
-  const outputTemplate = `${outBase}_%(id)s.%(ext)s`;
-  const startedAt = Date.now();
-  const ffmpeg = getFfmpegLocation();
+async function downloadAudio(url, titleHint) {
+  ensureDir(CACHE_ROOT);
+  ensureDir(BIN_DIR);
+  const workDir = path.join(CACHE_ROOT, `sing3_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`);
+  fs.mkdirSync(workDir, { recursive: true });
 
+  const ffmpeg = getFfmpegLocation();
   const args = [
+    ...commonArgs(),
     "--no-playlist",
-    "-f", "bestaudio[ext=m4a]/bestaudio/best",
-    "--extract-audio",
-    "--audio-format", "mp3",
-    "--audio-quality", "0",
-    "--no-warnings",
-    "--no-progress",
-    "--newline",
-    "--retries", "3",
-    "--fragment-retries", "3",
-    "--socket-timeout", "30",
+    "--max-filesize", "24M",
     "--force-overwrites",
-    "-o", outputTemplate,
+    "-o", path.join(workDir, "%(id)s.%(ext)s"),
     url
   ];
+
   if (ffmpeg) {
-    // yt-dlp accepts --ffmpeg-location as dir or executable
-    const ffmpegLoc = fs.existsSync(ffmpeg) && fs.statSync(ffmpeg).isFile() ? path.dirname(ffmpeg) : ffmpeg;
-    args.splice(args.indexOf(url), 0, "--ffmpeg-location", ffmpegLoc);
+    args.push("--extract-audio", "--audio-format", "mp3", "--audio-quality", "0",
+      "--ffmpeg-location", path.dirname(ffmpeg));
+  } else {
+    // No ffmpeg on this host: download the original audio stream. Messenger
+    // plays m4a/webm audio fine, so the command still works.
+    args.push("-f", "bestaudio[ext=m4a]/bestaudio[ext=webm]/bestaudio/best");
   }
 
-  await runYtdlp(args, { timeoutMs: DOWNLOAD_TIMEOUT_MS });
+  try {
+    await runYtdlp(args, { timeoutMs: DOWNLOAD_TIMEOUT_MS });
+  } catch (err) {
+    // A "requested format is not available" retry without the audio-only filter.
+    if (/format is not available|requested format/i.test(String(err && err.message))) {
+      const fallback = [
+        ...commonArgs(), "--no-playlist", "--max-filesize", "24M", "--force-overwrites",
+        "-f", "bestaudio/best", "-o", path.join(workDir, "%(id)s.%(ext)s"), url
+      ];
+      await runYtdlp(fallback, { timeoutMs: DOWNLOAD_TIMEOUT_MS });
+    } else {
+      throw err;
+    }
+  }
 
-  const filePath = findDownloadedMp3(CACHE_DIR, startedAt);
-  if (!filePath) throw new Error("MP3 file was not created.");
-  const stat = fs.statSync(filePath);
-  if (!stat.size || stat.size < 2048) throw new Error("Downloaded MP3 file is invalid.");
-  return { filePath, size: stat.size, safeName };
+  const found = findOutput(workDir);
+  if (!found) throw new Error("The audio file was not created. YouTube may be blocking this server's IP.");
+  if (found.size > MAX_FILE_BYTES) {
+    throw new Error(`The audio is ${Math.round(found.size / 1048576)}MB, larger than Messenger's 25MB limit. Try a shorter video.`);
+  }
+  return { filePath: found.full, workDir, size: found.size, safeName: cleanFilePart(titleHint) };
 }
 
-function cleanupFile(filePath) {
-  if (!filePath) return;
+function cleanup(filePath, workDir) {
   setTimeout(() => {
-    try { if (fs.existsSync(filePath)) fs.unlinkSync(filePath); } catch (_) {}
+    try { if (filePath && fs.existsSync(filePath)) fs.unlinkSync(filePath); } catch (_) {}
+    try { if (workDir) fs.rmSync(workDir, { recursive: true, force: true }); } catch (_) {}
   }, 15000);
 }
 
@@ -244,12 +315,12 @@ module.exports = {
   config: {
     name: "sing3",
     aliases: ["s3", "ytmp3"],
-    version: "2.1.0",
+    version: "2.2.0",
     author: "0xMr_King x ┃ Tanin Islam",
     countDown: 5,
     role: 0,
-    shortDescription: { en: "Search YouTube and send the first result as MP3" },
-    longDescription: { en: "Uses local yt-dlp and ffmpeg to download real MP3 audio from YouTube." },
+    shortDescription: { en: "Search YouTube and send the first result as audio" },
+    longDescription: { en: "Uses local yt-dlp (auto-installed) and ffmpeg when available to download real audio from YouTube." },
     category: "media",
     guide: { en: "{pn} <song name | YouTube URL>" }
   },
@@ -257,17 +328,16 @@ module.exports = {
   onStart: async function ({ api, event, args, message }) {
     const query = args.join(" ").trim();
     if (!query)
-      return message.reply("Please provide a song name or YouTube URL. Example: (sing3 Kalyani");
+      return message.reply("Please provide a song name or YouTube URL. Example: (sing3 Kalyani)");
 
-    ensureCacheDir();
+    ensureDir(CACHE_ROOT);
     react(api, "🎵", event.messageID);
+    let workDir = null;
     let filePath = null;
 
     try {
-      let selected = null;
-      const isUrl = /^https?:\/\//i.test(query);
-
-      if (isUrl) {
+      let selected;
+      if (/^https?:\/\//i.test(query)) {
         selected = { title: "YouTube audio", url: query, channel: "YouTube", duration: 0 };
       } else {
         const results = await searchYouTube(query, MAX_RESULTS);
@@ -278,25 +348,26 @@ module.exports = {
         selected = results[0];
       }
 
-      const downloaded = await downloadMp3(selected.url, selected.title || query);
+      const downloaded = await downloadAudio(selected.url, selected.title || query);
       filePath = downloaded.filePath;
+      workDir = downloaded.workDir;
 
       await api.sendMessage({
-        body: `🎵 ${selected.title || downloaded.safeName}\n${selected.channel ? `👤 ${selected.channel}` : ""}${selected.duration ? `\n⏱ ${formatDuration(selected.duration)}` : ""}\n📁 MP3 audio`,
+        body: `🎵 ${selected.title || downloaded.safeName}\n${selected.channel ? `👤 ${selected.channel}` : ""}${selected.duration ? `\n⏱ ${formatDuration(selected.duration)}` : ""}\n📁 Audio`,
         attachment: fs.createReadStream(filePath)
       }, event.threadID, event.messageID);
 
       react(api, "✅", event.messageID);
-      cleanupFile(filePath);
+      cleanup(filePath, workDir);
     } catch (err) {
       console.error("sing3 error:", err && err.stack ? err.stack : err);
       react(api, "❌", event.messageID);
-      if (filePath) cleanupFile(filePath);
+      if (filePath || workDir) cleanup(filePath, workDir);
       const reason = String(err && err.message || err || "Unknown error").slice(0, 300);
       const hint = isMissingBinaryError(err)
-        ? "\nyt-dlp/ffmpeg is missing on this host. Install yt-dlp and ffmpeg, or set YTDLP_BIN/FFMPEG_PATH."
+        ? "\nyt-dlp/ffmpeg could not be started on this host. Set YTDLP_BIN / FFMPEG_PATH or install them."
         : "";
-      return message.reply(`Could not download MP3 audio.\n${reason}${hint}`);
+      return message.reply(`Could not download audio.\n${reason}${hint}`);
     }
   }
 };

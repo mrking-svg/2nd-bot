@@ -176,6 +176,7 @@ function listenMqtt(defaultFuncs, api, ctx, globalCallback) {
   function reportFailure(message) {
     if (failureReported || reconnecting) return;
     failureReported = true;
+    ctx.__aliyaMqttFailures = Number(ctx.__aliyaMqttFailures || 0) + 1;
     try {
       if (typeof globalCallback === "function")
         globalCallback({ type: "stop_listen", error: message }, null);
@@ -188,6 +189,7 @@ function listenMqtt(defaultFuncs, api, ctx, globalCallback) {
     if (reconnecting) return;
     utils.warn("MQTT socket error: " + (err && (err.message || err.code) || err));
     failureReported = true;
+    ctx.__aliyaMqttFailures = Number(ctx.__aliyaMqttFailures || 0) + 1;
     try { stopListening(true); }
     catch (e) { utils.error("listenMqtt stopListening", e); }
     if (ctx.globalOptions.autoReconnect) {
@@ -249,6 +251,9 @@ function listenMqtt(defaultFuncs, api, ctx, globalCallback) {
       return utils.error("listenMqtt", ex);
     }
     if (topic === "/t_ms") {
+      // A /t_ms answer means the queue was created, so the sequence id we
+      // started from is valid. Reset the stale-id counter.
+      ctx.__aliyaMqttFailures = 0;
       if (ctx.tmsWait && typeof ctx.tmsWait == "function") ctx.tmsWait();
       if (jsonMessage.firstDeltaSeqId && jsonMessage.syncToken) {
         ctx.lastSeqId = jsonMessage.firstDeltaSeqId;
@@ -731,6 +736,21 @@ module.exports = function(defaultFuncs, api, ctx) {
         } else throw { error: "getSeqId: no sync_sequence_id found.", res: resData };
       })
       .catch((err) => {
+        // 1357001 is "blocked from SENDING", not a dead session. The sync
+        // sequence lookup posts to /api/graphqlbatch/, so a send-restricted
+        // account fails it and the listener would never start - the bot then
+        // looked offline for hours while the process was healthy. Connect the
+        // socket anyway with the sequence id we already have.
+        const sendBlocked = err && (err.code === 1357001 || err.isSendBlock);
+        if (sendBlocked) {
+          utils.warn("getSeqID: Facebook blocked the sync lookup (1357001); connecting MQTT with the last known sequence id.");
+          ctx.loggedIn = true;
+          try {
+            listenMqtt(defaultFuncs, api, ctx, globalCallback);
+          }
+          catch (e) { utils.error("getSeqID fallback", e); }
+          return;
+        }
         if (utils.getType(err) == "Object" && err.error === "Not logged in") {
           ctx.loggedIn = false;
         }
@@ -744,8 +764,9 @@ module.exports = function(defaultFuncs, api, ctx) {
       if (error) return msgEmitter.emit("error", error);
       msgEmitter.emit("message", message);
     });
-    //Reset some stuff
-    if (!ctx.firstListen) ctx.lastSeqId = null;
+    // Keep ctx.lastSeqId across reconnects. Re-fetching it posts to
+    // /api/graphqlbatch/, which Facebook answers with 1357001 for a
+    // send-restricted session and then the listener never comes back up.
     ctx.syncToken = undefined;
     ctx.t_mqttCalled = false;
     //Same request as getThreadList
@@ -764,8 +785,17 @@ module.exports = function(defaultFuncs, api, ctx) {
         }
       })
     };
-    if (!ctx.firstListen || !ctx.lastSeqId) getSeqID();
-    else listenMqtt(defaultFuncs, api, ctx, globalCallback);
+    // Reuse the last known sequence id. Fetching a fresh one posts to
+    // /api/graphqlbatch/, which a send-restricted session answers with
+    // 1357001, so the listener would never start. Only fetch a new id when
+    // we have none, or after 3 listener starts that never produced a /t_ms
+    // answer (a stale id Facebook no longer accepts).
+    if (Number(ctx.__aliyaMqttFailures || 0) >= 3) {
+      ctx.lastSeqId = null;
+      ctx.__aliyaMqttFailures = 0;
+    }
+    if (!ctx.firstListen && ctx.lastSeqId) listenMqtt(defaultFuncs, api, ctx, globalCallback);
+    else getSeqID();
     ctx.firstListen = false;
     return msgEmitter;
   };

@@ -17,12 +17,23 @@ const send = msg => { if (process.send) { try { process.send(msg); } catch (e) {
 
 // A single broken command must NOT take the whole bot down.
 const crashTimes = [];
+// 1357001 pauses escalate: a fixed 5-minute retry keeps the restriction alive
+// because the bot resumes hammering the send endpoint as soon as it expires.
+let sendBlockCount = 0;
+let sendBlockLastAt = 0;
+function nextSendBlockPauseMs() {
+	const now = Date.now();
+	if (now - sendBlockLastAt > 30 * 60 * 1000) sendBlockCount = 0;
+	sendBlockLastAt = now;
+	sendBlockCount++;
+	return Math.min(60, 5 * Math.pow(2, Math.min(sendBlockCount - 1, 5))) * 60 * 1000;
+}
 process.on("aliyaFacebookBlocked", where => {
 	// 1357001 is Facebook's "temporarily blocked from sending". The MQTT
 	// listener is usually still healthy, so killing it only made the bot
 	// look offline. Keep receiving and pause outgoing messages instead;
 	// the gate lives in bot/handler/typingSend.js.
-	const pauseMs = 5 * 60 * 1000;
+	const pauseMs = nextSendBlockPauseMs();
 	const until = Date.now() + pauseMs;
 	if (!global.__aliyaSendBlockedUntil || global.__aliyaSendBlockedUntil < until)
 		global.__aliyaSendBlockedUntil = until;
