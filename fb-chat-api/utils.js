@@ -1025,7 +1025,7 @@ function parseAndCheckLogin(ctx, http, retryCount) {
                     }
                 }
             }
-            if (res.error === 1357001) {
+            if (String(res.error) === "1357001" || Number(res.error) === 1357001) {
                 // 1357001 means Facebook temporarily blocked this session from
                 // sending. Keep the listener alive and let the send gate pause
                 // outgoing messages instead of killing the whole bot.

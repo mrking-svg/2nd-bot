@@ -17,16 +17,18 @@ const send = msg => { if (process.send) { try { process.send(msg); } catch (e) {
 
 // A single broken command must NOT take the whole bot down.
 const crashTimes = [];
+const blockGuard = require("./bot/login/blockGuard");
 process.on("aliyaFacebookBlocked", where => {
 	// 1357001 is Facebook's "temporarily blocked from sending". The MQTT
 	// listener is usually still healthy, so killing it only made the bot
 	// look offline. Keep receiving and pause outgoing messages instead;
-	// the gate lives in bot/handler/typingSend.js.
-	const pauseMs = 5 * 60 * 1000;
-	const until = Date.now() + pauseMs;
-	if (!global.__aliyaSendBlockedUntil || global.__aliyaSendBlockedUntil < until)
-		global.__aliyaSendBlockedUntil = until;
-	console.error(`[ALIYA] Facebook temporarily blocked sending (${where}). Keeping the listener online; outgoing messages paused for ${Math.round(pauseMs / 60000)} min.`);
+	// the gate lives in bot/handler/typingSend.js. The pause grows on every
+	// new blocked burst so a reconnect cannot keep resetting the block.
+	const block = blockGuard.noteBlock(where);
+	console.error(
+		`[ALIYA] Facebook temporarily blocked sending (${where}). Keeping the listener online; ` +
+		`outgoing messages and listener reconnects paused for ${blockGuard.describe(block.waitMs)}.`
+	);
 	try { global.statusAccountBot = "can't send"; } catch (e) { /* ignore */ }
 });
 process.on("unhandledRejection", error => {

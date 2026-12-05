@@ -5,3 +5,6 @@ account.backup.txt
 
 # Runtime cache written by commands
 scripts/cmds/cache/
+
+# yt-dlp helper downloaded by scripts/install-ytdlp.js at build time
+bin/

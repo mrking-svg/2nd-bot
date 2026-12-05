@@ -231,8 +231,16 @@ function buildAPI(globalOptions, html, jar, diagnostics = {}) {
     // Real listener shutdown. Without this the bot's stopListening() helper
     // was a no-op, so every retry/hourly restart left the old socket alive.
     api.stopListening = function (cb) {
-        try { if (ctx && typeof ctx.stopListenMqtt === "function") ctx.stopListenMqtt(); }
-        catch (e) { /* best effort */ }
+        if (ctx && typeof ctx.stopListenMqtt === "function") {
+            try {
+                // Wait for the MQTT socket to really close before the caller
+                // starts its replacement. Overlapping sockets make Facebook
+                // reset the new one (the "hourly logout" symptom).
+                ctx.stopListenMqtt(false, typeof cb === "function" ? cb : undefined);
+                return;
+            }
+            catch (e) { /* fall through to the immediate callback */ }
+        }
         if (typeof cb === "function") { try { cb(); } catch (e) { /* ignore */ } }
     };
     return {

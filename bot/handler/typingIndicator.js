@@ -4,6 +4,8 @@
 // Works with the bundled fb-chat-api and with ws3-fca style APIs.
 // It never throws: a typing indicator must never break a command.
 
+const blockGuard = require("../login/blockGuard.js");
+
 const active = new Map();
 
 function options() {
@@ -55,6 +57,9 @@ function detect(api) {
 
 function fire(detected, api, threadID, on) {
 	if (!detected) return;
+	// A typing packet is another write to Facebook. Stay quiet while the
+	// account is in a 1357001 send block.
+	if (blockGuard.isBlocked()) return;
 	// Never push typing packets into a socket that is already reconnecting.
 	const mqtt = api && api.ctx && api.ctx.mqttClient;
 	if (mqtt && mqtt.connected === false) return;

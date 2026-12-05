@@ -46,6 +46,7 @@ function compareVersion(version1, version2) {
 const { writeFileSync, readFileSync, existsSync, watch } = require("fs-extra");
 const stateBackup = require("./stateBackup");
 const remoteState = require("./remoteState");
+const blockGuard = require("./blockGuard");
 const handlerWhenListenHasError = require("./handlerWhenListenHasError.js");
 const checkLiveCookie = require("./checkLiveCookie.js");
 
@@ -787,7 +788,12 @@ function scheduleLoginRetry(reason, delayMs = 120000) {
 	// every three minutes until the account is disabled.
 	loginRetryAttempt++;
 	const base = Math.max(120000, Number(delayMs) || 120000);
-	const delay = Math.min(base * Math.pow(2, loginRetryAttempt - 1), 30 * 60 * 1000);
+	// A rejected state or a Facebook block is not a transient network blip.
+	// Allow it to wait hours instead of forcing another login every 30 min.
+	const cap = /blocked|rejected|restricted|checkpoint|suspension/i.test(reason)
+		? 6 * 60 * 60 * 1000
+		: 30 * 60 * 1000;
+	const delay = Math.min(base * Math.pow(2, loginRetryAttempt - 1), Math.max(cap, base));
 	log.warn("LOGIN FACEBOOK", `Retrying the same account in ${Math.round(delay / 1000)}s (${reason}).`);
 	loginRetryTimer = setTimeout(() => {
 		loginRetryTimer = null;
@@ -979,8 +985,17 @@ async function startBot(loginWithEmail) {
 					return scheduleRestrictedRetry("checkpoint/suspension");
 				}
 				if (isFacebookBlocked(error)) {
-					log.err("LOGIN FACEBOOK", "Facebook temporarily blocked the login. Keeping the process alive and retrying the same account in 5 min.");
-					return scheduleLoginRetry("facebook blocked login", 5 * 60 * 1000);
+					// utils.parseAndCheckLogin already recorded the 1357001
+					// block. Wait for that shared pause instead of trying again
+					// in five minutes and extending the restriction.
+					if (!blockGuard.isBlocked()) blockGuard.noteBlock("login");
+					const wait = Math.max(5 * 60 * 1000, blockGuard.remainingMs());
+					log.err(
+						"LOGIN FACEBOOK",
+						`Facebook temporarily blocked the login. Keeping the process alive and retrying the same account in ${blockGuard.describe(wait)}.`
+					);
+					loginRetryAttempt = 0;
+					return scheduleLoginRetry("facebook blocked login", wait);
 				}
 				if (facebookAccount.email && facebookAccount.password) {
 					global.__aliyaStartBusy = false;
@@ -1041,8 +1056,8 @@ async function startBot(loginWithEmail) {
 					log.err("LOGIN FACEBOOK", "Saved FB state was rejected repeatedly. Automatic retries stopped so Facebook is not hammered; the process stays online. Paste a fresh state into account.txt to recover.");
 					return;
 				}
-				log.err("LOGIN FACEBOOK", "Saved FB state is rejected by Facebook. Waiting for a fresh state, the bot stays online and retries.");
-				return scheduleLoginRetry("state rejected", 600000);
+				log.err("LOGIN FACEBOOK", "Saved FB state is rejected by Facebook. Waiting for a fresh state; the bot stays online and checks again later.");
+				return scheduleLoginRetry("state rejected", 30 * 60 * 1000);
 			}
 
 			global.GoatBot.fcaApi = api;
@@ -1291,7 +1306,12 @@ async function startBot(loginWithEmail) {
 			{
 				const cfg = global.GoatBot.config;
 				if (!cfg.restartListenMqtt) cfg.restartListenMqtt = {};
-				cfg.restartListenMqtt.enable = true;
+				// Do not tear down a healthy listener on a timer. Facebook
+				// answers that reconnect with an MQTT reset, which looks like
+				// a logout and was the source of the regular offline cycle.
+				// A real dead socket is caught by the MQTT keepalive and by
+				// the error/close handlers below, then reconnected with backoff.
+				cfg.restartListenMqtt.enable = false;
 				if (!(Number(cfg.restartListenMqtt.timeRestart) > 0))
 					cfg.restartListenMqtt.timeRestart = 3600000;
 				cfg.autoRefreshFbstate = false;
@@ -1323,30 +1343,65 @@ async function startBot(loginWithEmail) {
 				// A CONNACK "Server unavailable" / "Connection refused" is
 				// Facebook refusing the session. Retrying it every few seconds
 				// turns a temporary refusal into a real account block.
-				const base = baseMs || (hard ? 120000 : 60000); // 2 min / 1 min
-				const cap = hard ? 900000 : 900000; // 15 min max, never hammer
-				const delay = Math.min(base * Math.pow(2, listenerRetryAttempt), cap);
+				let base = baseMs || (hard ? 120000 : 60000); // 2 min / 1 min
+				// 1357001 also blocks the GraphQL call used to start MQTT.
+				// Wait for the shared pause instead of reconnecting every 15m.
+				if (reason === "facebook-blocked")
+					base = Math.max(base, blockGuard.remainingMs(), 5 * 60 * 1000);
+				// Any listener reconnect calls GraphQL. While a 1357001 pause is
+				// active, never open a socket: our own retry would refresh the
+				// block and turn a send restriction into hours of downtime.
+				if (blockGuard.isBlocked())
+					base = Math.max(base, blockGuard.remainingMs());
+				const cap = hard ? 6 * 60 * 60 * 1000 : 15 * 60 * 1000;
+				const delay = Math.min(base * Math.pow(2, listenerRetryAttempt), Math.max(cap, base));
 				listenerRetryAttempt++;
 				log.warn("LISTEN_MQTT", `Listener retry #${listenerRetryAttempt} in ${Math.round(delay / 1000)}s (${reason}).`);
 				global.__aliyaListenerRetryTimer = setTimeout(() => {
 					global.__aliyaListenerRetryTimer = null;
+					// The pause may have been extended after this timer was set.
+					// Re-check before touching Facebook again.
+					if (blockGuard.isBlocked()) {
+						log.warn(
+							"LISTEN_MQTT",
+							`Listener retry deferred; Facebook block ends in ${blockGuard.describe(blockGuard.remainingMs())}.`
+						);
+						return scheduleListenerRetry("facebook-blocked", true);
+					}
 					global.__aliyaListenerRestarting = true;
 					// Drop the dead callback so a late socket event cannot start
 					// a second listener after this one is created.
 					const deadKey = Object.keys(callbackListenTime).pop();
 					if (deadKey && callbackListenTime[deadKey])
 						callbackListenTime[deadKey] = () => { };
-					try { api.stopListening?.(); } catch (_e) { /* best effort */ }
+					// Wait until the old MQTT socket has really closed before
+					// opening the replacement. Starting both together makes
+					// Facebook reset the new socket.
+					let started = false;
+					const startListener = () => {
+						if (started) return;
+						started = true;
+						try {
+							global.GoatBot.Listening = api.listenMqtt(createCallBackListen());
+							log.master("LISTEN_MQTT", "Listener restart requested with the existing session");
+						}
+						catch (err) {
+							log.err("LISTEN_MQTT", "Failed to restart listener", err);
+							scheduleListenerRetry("restart failed");
+						}
+						finally {
+							global.__aliyaListenerRestarting = false;
+						}
+					};
 					try {
-						global.GoatBot.Listening = api.listenMqtt(createCallBackListen());
-						log.master("LISTEN_MQTT", "Listener restart requested with the existing session");
+						if (typeof api.stopListening === "function")
+							api.stopListening(startListener);
+						else
+							startListener();
 					}
 					catch (err) {
-						log.err("LISTEN_MQTT", "Failed to restart listener", err);
-						scheduleListenerRetry("restart failed");
-					}
-					finally {
-						global.__aliyaListenerRestarting = false;
+						log.err("LISTEN_MQTT", "Failed to stop the old listener", err);
+						startListener();
 					}
 				}, delay);
 				if (typeof global.__aliyaListenerRetryTimer.unref === "function")
@@ -1355,12 +1410,12 @@ async function startBot(loginWithEmail) {
 			global.__aliyaRestartListener = scheduleListenerRetry;
 			function markMqttReady() {
 				cancelListenerRetry();
-				// A reconnect after a block must clear the offline page and the
-				// send pause; otherwise the bot stays silent even though the
-				// listener is healthy again.
+				blockGuard.noteListenerSuccess();
+				// A reconnect after a block must clear the offline page. The
+				// outgoing pause stays until a real send succeeds; a connect is
+				// not proof that /messaging/send/ is unblocked again.
 				if (global.__aliyaMarkedOffline) {
 					global.__aliyaMarkedOffline = false;
-					global.__aliyaSendBlockedUntil = 0;
 					if (process.send) { try { process.send({ type: "READY" }); } catch (e) { /* no supervisor */ } }
 				}
 				if (mqttReadyOnce) return;
@@ -1391,18 +1446,24 @@ async function startBot(loginWithEmail) {
 					// A hard Facebook block must stop the reconnect loop for a
 					// while, but it must not kill the bot process.
 					if (isFacebookBlocked(error)) {
-						log.err("LOGIN FACEBOOK", "Facebook temporarily blocked the listener. Keeping the process alive and retrying the same session in 5 min.");
+						if (!blockGuard.isBlocked()) blockGuard.noteBlock("listener");
+						const wait = Math.max(5 * 60 * 1000, blockGuard.remainingMs());
+						log.err(
+							"LOGIN FACEBOOK",
+							`Facebook temporarily blocked the listener. Keeping the process alive and retrying the same session in ${blockGuard.describe(wait)}.`
+						);
 						global.statusAccountBot = 'can\'t login';
 						// Suppress outgoing messages during the wait as well: 1357001
 						// usually means "blocked from sending", not "session dead".
-						global.__aliyaSendBlockedUntil = Math.max(Number(global.__aliyaSendBlockedUntil || 0), Date.now() + 5 * 60 * 1000);
+						global.__aliyaSendBlockedUntil = Math.max(Number(global.__aliyaSendBlockedUntil || 0), blockGuard.blockedUntil());
 						// The listener is really down for this window, so the public
 						// health page must say offline instead of online.
 						if (process.send) {
 							try { process.send({ type: "ALL_ACCOUNTS_FAILED", reason: "listener blocked" }); global.__aliyaMarkedOffline = true; } catch (_e) { /* supervisor gone */ }
 						}
 						cancelListenerRetry();
-						return scheduleListenerRetry("facebook-blocked", true, 5 * 60 * 1000);
+						listenerRetryAttempt = 0;
+						return scheduleListenerRetry("facebook-blocked", true, wait);
 					}
 					// Checkpoint/suspension means the session is dead, but the
 					// process stays alive so a fresh state can recover it.
@@ -1431,6 +1492,12 @@ async function startBot(loginWithEmail) {
 							log.warn("MQTT", "Connection dropped; retrying listener with the existing session.");
 						global.responseUptimeCurrent = responseUptimeError;
 						global.statusAccountBot = authLost ? 'can\'t login' : 'reconnecting';
+						// The listener is down right now. Tell the supervisor so
+						// /health stops saying "online" until MQTT really returns.
+						// markMqttReady() sends READY again after the reconnect.
+						if (process.send) {
+							try { process.send({ type: "ALL_ACCOUNTS_FAILED", reason: "listener reconnecting" }); global.__aliyaMarkedOffline = true; } catch (_e) { /* supervisor gone */ }
+						}
 						if (!isSendNotiErrorMessage && authLost) {
 							await handlerWhenListenHasError({ api, threadModel, userModel, dashBoardModel, globalModel, threadsData, usersData, dashBoardData, globalData, error });
 							isSendNotiErrorMessage = true;
@@ -1623,6 +1690,15 @@ async function startBot(loginWithEmail) {
 					if (restartListenMqtt.enable == false) {
 						clearInterval(restart);
 						return log.warn("LISTEN_MQTT", getText('login', 'stopRestartListenMessage'));
+					}
+					// A controlled refresh also calls GraphQL. While Facebook has
+					// the account in a 1357001 block, leave the live listener alone
+					// instead of turning a send block into a full offline period.
+					if (blockGuard.isBlocked()) {
+						return log.warn(
+							"LISTEN_MQTT",
+							`Listener refresh skipped; Facebook block ends in ${blockGuard.describe(blockGuard.remainingMs())}.`
+						);
 					}
 					try {
 						// A pending error retry would open a second listener right

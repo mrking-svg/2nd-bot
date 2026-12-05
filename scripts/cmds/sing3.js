@@ -81,6 +81,8 @@ function getYtdlpCandidates() {
       candidates.push({ cmd, prefix });
   };
   if (process.env.YTDLP_BIN) add(process.env.YTDLP_BIN);
+  add(path.join(process.cwd(), "bin", "yt-dlp"));
+  add(path.join(__dirname, "..", "..", "bin", "yt-dlp"));
   add("yt-dlp");
   add("/data/data/com.termux/files/usr/bin/yt-dlp");
   add("/usr/local/bin/yt-dlp");
@@ -218,10 +220,15 @@ async function downloadMp3(url, titleHint) {
     "-o", outputTemplate,
     url
   ];
-  if (ffmpeg) {
-    // yt-dlp accepts --ffmpeg-location as dir or executable
-    const ffmpegLoc = fs.existsSync(ffmpeg) && fs.statSync(ffmpeg).isFile() ? path.dirname(ffmpeg) : ffmpeg;
-    args.splice(args.indexOf(url), 0, "--ffmpeg-location", ffmpegLoc);
+  if (ffmpeg && ffmpeg !== "ffmpeg") {
+    try {
+      if (fs.existsSync(ffmpeg)) {
+        // yt-dlp accepts --ffmpeg-location as a directory or executable.
+        const ffmpegLoc = fs.statSync(ffmpeg).isFile() ? path.dirname(ffmpeg) : ffmpeg;
+        args.splice(args.indexOf(url), 0, "--ffmpeg-location", ffmpegLoc);
+      }
+    }
+    catch (_) { /* fall back to ffmpeg from PATH */ }
   }
 
   await runYtdlp(args, { timeoutMs: DOWNLOAD_TIMEOUT_MS });

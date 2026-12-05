@@ -6,16 +6,61 @@
 // message.reply() helper.
 
 const typing = require("./typingIndicator.js");
+const blockGuard = require("../login/blockGuard.js");
 
-function withStop(promise, stop) {
+function withStop(promise, stop, onSuccess) {
 	if (!promise || typeof promise.then !== "function") {
 		stop();
 		return promise;
 	}
 	return promise.then(
-		value => { stop(); return value; },
+		value => {
+			stop();
+			if (onSuccess) onSuccess(value);
+			return value;
+		},
 		err => { stop(); throw err; }
 	);
+}
+
+function blockedError() {
+	const err = new Error(
+		`Facebook temporarily blocked sending. Paused for another ${blockGuard.describe(blockGuard.remainingMs())}.`
+	);
+	err.code = "ALIYA_SEND_BLOCKED";
+	return err;
+}
+
+// Reactions and typing packets go to the same flagged endpoints. Suppress them
+// during the pause instead of poking Facebook with every command.
+function wrapReaction(api, name) {
+	if (!api || typeof api[name] !== "function" || api[`__${name}Wrapped`]) return;
+	const original = api[name].bind(api);
+	api[`__${name}Wrapped`] = true;
+	api[name] = function (...args) {
+		if (blockGuard.isBlocked()) {
+			const err = blockedError();
+			const cb = args.find(arg => typeof arg === "function");
+			if (cb) {
+				try { cb(err); } catch (_e) { /* ignore */ }
+				return;
+			}
+			return Promise.reject(err);
+		}
+		const last = args[args.length - 1];
+		if (typeof last === "function") {
+			args[args.length - 1] = function (err, ...rest) {
+				if (!err) blockGuard.noteSuccess();
+				return last(err, ...rest);
+			};
+		}
+		let result;
+		try { result = original(...args); }
+		catch (err) { throw err; }
+		if (result && typeof result.then === "function")
+			return result.then(value => { blockGuard.noteSuccess(); return value; });
+		return result;
+	};
 }
 
 function wrap(api) {
@@ -42,13 +87,13 @@ function wrap(api) {
 	api.sendMessage = function (form, threadID, ...rest) {
 		// Facebook answered 1357001 ("temporarily blocked from sending").
 		// Keep the listener and the bot online, but do not keep hitting
-		// the send endpoint until the pause expires.
-		const blockedUntil = Number(global.__aliyaSendBlockedUntil || 0);
-		if (blockedUntil > Date.now()) {
-			const err = new Error(`Facebook temporarily blocked sending. Paused for another ${Math.ceil((blockedUntil - Date.now()) / 60000)} min.`);
-			err.code = "ALIYA_SEND_BLOCKED";
-			if (global.__aliyaSendBlockWarnedUntil !== blockedUntil) {
-				global.__aliyaSendBlockWarnedUntil = blockedUntil;
+		// the send endpoint until the pause expires. The guard records how
+		// many times this happened and lengthens the next pause.
+		if (blockGuard.isBlocked()) {
+			const err = blockedError();
+			const until = blockGuard.blockedUntil();
+			if (global.__aliyaSendBlockWarnedUntil !== until) {
+				global.__aliyaSendBlockWarnedUntil = until;
 				console.warn("[ALIYA] Outgoing message suppressed: " + err.message);
 			}
 			if (typeof rest[0] === "function") {
@@ -102,6 +147,7 @@ function wrap(api) {
 			const callback = rest[0];
 			const done = (err, info) => {
 				stop();
+				if (!err) blockGuard.noteSuccess();
 				try { callback(err, info); } catch (_e) { /* caller callback must not break send */ }
 			};
 			const run = () => original(form, threadID, done, ...rest.slice(1));
@@ -116,7 +162,7 @@ function wrap(api) {
 			catch (err) { stop(); throw err; }
 		}
 
-		const run = () => withStop(original(form, threadID, ...rest), stop);
+		const run = () => withStop(original(form, threadID, ...rest), stop, () => blockGuard.noteSuccess());
 		if (delay > 0) {
 			return new Promise((resolve, reject) => {
 				setTimeout(() => {
@@ -128,6 +174,10 @@ function wrap(api) {
 		try { return run(); }
 		catch (err) { stop(); throw err; }
 	};
+
+	// Reactions use /webgraphql/mutation/ and are blocked by the same 1357001.
+	wrapReaction(api, "setMessageReaction");
+	wrapReaction(api, "setReaction");
 
 	return api;
 }

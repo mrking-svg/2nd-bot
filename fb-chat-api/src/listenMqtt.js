@@ -142,17 +142,33 @@ function listenMqtt(defaultFuncs, api, ctx, globalCallback) {
     }
   }
 
-  function stopListening(force = false) {
+  function stopListening(force = false, done) {
+    let finished = false;
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      if (typeof done === "function") {
+        try { done(); }
+        catch (e) { utils.error("listenMqtt stopListening callback", e); }
+      }
+    };
     if (rTimeout) {
       clearTimeout(rTimeout);
       rTimeout = null;
     }
-    // Already stopping/stopped: never call end() twice on the same socket.
-    if (reconnecting) return;
+    // Already stopping/stopped: never call end() twice on the same socket,
+    // but still tell the caller that it is safe to continue.
+    if (reconnecting) return finish();
     // Mark this as a controlled close so end() cannot re-enter the error path.
     reconnecting = true;
     const client = mqttClient;
-    if (client) {
+    if (!client) return finish();
+    // A half-dead WebSocket can take a long time to acknowledge end(). The
+    // caller (listener retry) must not start a second socket next to it,
+    // because Facebook resets the replacement when two sessions overlap.
+    const guard = setTimeout(finish, 5000);
+    if (typeof guard.unref === "function") guard.unref();
+    try {
       client.unsubscribe("/webrtc");
       client.unsubscribe("/rtc_multi");
       client.unsubscribe("/onevc");
@@ -162,7 +178,13 @@ function listenMqtt(defaultFuncs, api, ctx, globalCallback) {
         // the shared handle when it still belongs to the socket we stopped.
         if (ctx.mqttClient === client) ctx.mqttClient = null;
         if (mqttClient === client) mqttClient = null;
+        clearTimeout(guard);
+        finish();
       });
+    }
+    catch (e) {
+      clearTimeout(guard);
+      finish();
     }
   }
   // Expose a real stop function so the bot replaces a listener instead of
@@ -734,6 +756,14 @@ module.exports = function(defaultFuncs, api, ctx) {
         if (utils.getType(err) == "Object" && err.error === "Not logged in") {
           ctx.loggedIn = false;
         }
+        // A 1357001 "blocked login" only affects the GraphQL lookup. If we
+        // already have a sequence id, resume the MQTT socket instead of
+        // failing the whole listener.
+        const text = String(err && (err.message || err.error) || err);
+        if (ctx.lastSeqId && /1357001|blocked login|temporarily blocked/i.test(text)) {
+          utils.warn("getSeqID: GraphQL blocked; reusing the last known sequence id.");
+          return listenMqtt(defaultFuncs, api, ctx, globalCallback);
+        }
         return globalCallback(err);
       });
   };
@@ -745,7 +775,14 @@ module.exports = function(defaultFuncs, api, ctx) {
       msgEmitter.emit("message", message);
     });
     //Reset some stuff
-    if (!ctx.firstListen) ctx.lastSeqId = null;
+    // Keep the last sequence id / sync token across reconnects. Clearing
+    // them forced a GraphQL getSeqID call on every listener refresh, and
+    // Facebook answers that call with 1357001 while a send block is active.
+    // The result was an endless reconnect loop even though the session was
+    // still valid. A reconnect now resumes from the last known sequence.
+    // The sync token is per-socket, though: keeping it would send a stale
+    // get_diffs request. Clearing it makes the new socket create a fresh
+    // queue from lastSeqId without the GraphQL lookup.
     ctx.syncToken = undefined;
     ctx.t_mqttCalled = false;
     //Same request as getThreadList
@@ -764,7 +801,10 @@ module.exports = function(defaultFuncs, api, ctx) {
         }
       })
     };
-    if (!ctx.firstListen || !ctx.lastSeqId) getSeqID();
+    // Only the first listen (or a listen with no sequence id yet) needs the
+    // GraphQL lookup. Reconnects resume from the saved sequence id, so a
+    // temporary 1357001 send block can no longer block the listener itself.
+    if (!ctx.lastSeqId) getSeqID();
     else listenMqtt(defaultFuncs, api, ctx, globalCallback);
     ctx.firstListen = false;
     return msgEmitter;

@@ -3,8 +3,8 @@ services:
     name: bot1-aliya
     runtime: node
     plan: free
-    nodeVersion: "20.20.1"
-    buildCommand: npm install --no-audit --no-fund && (python3 -m pip install --no-cache-dir --upgrade yt-dlp || python -m pip install --no-cache-dir --upgrade yt-dlp || pip3 install --no-cache-dir --upgrade yt-dlp || true)
+    nodeVersion: "26.13.1"
+    buildCommand: npm install --no-audit --no-fund && node scripts/install-ytdlp.js
     startCommand: npm start
     healthCheckPath: /health
     envVars:
