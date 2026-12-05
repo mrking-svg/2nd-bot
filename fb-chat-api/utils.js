@@ -1027,14 +1027,19 @@ function parseAndCheckLogin(ctx, http, retryCount) {
             }
             if (String(res.error) === "1357001" || Number(res.error) === 1357001) {
                 // 1357001 means Facebook temporarily blocked this session from
-                // sending. Keep the listener alive and let the send gate pause
-                // outgoing messages instead of killing the whole bot.
+                // SENDING. It is not a dead session: the listener must stay up.
+                // Tag the error so callers can tell it apart from a real login
+                // block instead of tearing the listener down.
+                const method = data.request && data.request.method ? data.request.method : "request";
+                const pathname = data.request && data.request.uri && data.request.uri.pathname ? data.request.uri.pathname : "unknown";
                 try {
-                    const method = data.request && data.request.method ? data.request.method : "request";
-                    const pathname = data.request && data.request.uri && data.request.uri.pathname ? data.request.uri.pathname : "unknown";
                     process.emit('aliyaFacebookBlocked', method + ' ' + pathname);
                 } catch (e) { /* no listener */ }
-                throw new Error('Facebook blocked login');
+                const blockedErr = new Error('Facebook blocked login');
+                blockedErr.code = 1357001;
+                blockedErr.isSendBlock = true;
+                blockedErr.blockedRequest = method + ' ' + pathname;
+                throw blockedErr;
             }
             return res;
         }

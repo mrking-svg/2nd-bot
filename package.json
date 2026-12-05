@@ -4,7 +4,7 @@
   "description": "Messenger bot — Aliya Official V4",
   "main": "index.js",
   "engines": {
-    "node": "26.13.1",
+    "node": ">=20 <27",
     "npm": ">=9"
   },
   "dependencies": {
@@ -71,7 +71,6 @@
     "prod": "node index.js",
     "validate": "node scripts/validate.js",
     "health": "node scripts/api-health.js",
-    "postinstall": "node scripts/install-ytdlp.js",
     "pm2": "pm2 start ecosystem.config.js"
   },
   "author": "0xMr_King x ┃ Tanin Islam",

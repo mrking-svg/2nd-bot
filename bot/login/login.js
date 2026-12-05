@@ -75,6 +75,14 @@ function isSuspendedSession(error) {
 function isFacebookBlocked(error) {
 	return /blocked login|facebook blocked login|temporarily blocked|account.*blocked|too many (login )?attempts|rate limit/i.test(errorTextOf(error));
 }
+// 1357001 = "temporarily blocked from sending". This is NOT a dead session:
+// the listener can still receive messages, only outgoing calls fail. Tearing
+// the listener down here was the reason the bot looked offline for hours.
+function isSendBlock(error) {
+	if (!error) return false;
+	if (error.code === 1357001 || error.isSendBlock) return true;
+	return /1357001|blocked (from )?sending/i.test(errorTextOf(error));
+}
 const { callbackListenTime, storage5Message } = global.GoatBot;
 const isDuplicateMessage = require("./messageDedupe.js").createMessageDedupe(storage5Message, { size: 50 });
 const { log, logColor, getPrefix, createOraDots, jsonStringifyColor, getText, convertTime, colors, randomString } = global.utils;
@@ -779,6 +787,19 @@ const RESTRICTED_RETRY_DELAYS_MS = [30, 60, 120, 240, 480].map(min => min * 60 *
 // spaced attempts, stop knocking on Facebook and simply wait for a new state.
 let stateRejectedAttempts = 0;
 const MAX_STATE_REJECTED_ATTEMPTS = 2;
+// Sending blocks (1357001) are cumulative: hammering the send endpoint keeps
+// the restriction alive. Wait longer after each block and reset only after a
+// quiet half hour.
+let sendBlockCount = 0;
+let sendBlockLastAt = 0;
+function nextSendBlockPauseMs() {
+	const now = Date.now();
+	if (now - sendBlockLastAt > 30 * 60 * 1000) sendBlockCount = 0;
+	sendBlockLastAt = now;
+	sendBlockCount++;
+	const minutes = Math.min(60, 5 * Math.pow(2, Math.min(sendBlockCount - 1, 5)));
+	return minutes * 60 * 1000;
+}
 function scheduleLoginRetry(reason, delayMs = 120000) {
 	if (loginRetryTimer) return;
 	global.__aliyaStartBusy = false;
@@ -1443,6 +1464,15 @@ async function startBot(loginWithEmail) {
 			// —————————————————— CALLBACK LISTEN —————————————————— //
 			async function callBackListen(error, event) {
 				if (error) {
+					// Sending is restricted, the socket is fine. Keep receiving and
+					// pause outgoing messages instead of killing the listener.
+					if (isSendBlock(error)) {
+						const pause = nextSendBlockPauseMs();
+						global.__aliyaSendBlockedUntil = Math.max(Number(global.__aliyaSendBlockedUntil || 0), Date.now() + pause);
+						global.statusAccountBot = 'good';
+						log.warn("MQTT", `Facebook blocked sending (1357001). Listener stays online; outgoing messages paused ${Math.round(pause / 60000)} min.`);
+						return;
+					}
 					// A hard Facebook block must stop the reconnect loop for a
 					// while, but it must not kill the bot process.
 					if (isFacebookBlocked(error)) {

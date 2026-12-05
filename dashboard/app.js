@@ -227,7 +227,7 @@ async function startDashboard(api) {
         app.get("/stats", async (req, res) => {
                 let fcaVersion;
                 try {
-                        fcaVersion = require("fb-chat-api/package.json").version;
+                        fcaVersion = require("../fb-chat-api/package.json").version;
                 }
                 catch (e) {
                         fcaVersion = "unknown";
